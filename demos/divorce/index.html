@@ -1,0 +1,818 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Divorce Financial Model — demo</title>
+<style>
+  :root {
+    --bg:#0d1117; --surface:#161b22; --surface2:#1c2128; --border:#30363d;
+    --text:#e6edf3; --muted:#8b949e; --accent:#58a6ff; --green:#3fb950;
+    --red:#f85149; --yellow:#d29922; --orange:#db6d28; --purple:#bc8cff;
+    --radius:8px; --font:'SF Mono','Fira Code','Consolas',monospace;
+    --sans:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;
+  }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body { background:var(--bg); color:var(--text); font-family:var(--sans); font-size:14px; min-height:100vh; }
+  .header { background:var(--surface); border-bottom:1px solid var(--border); padding:12px 16px; position:sticky; top:0; z-index:100; }
+  .header-top { display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; }
+  .header h1 { font-size:15px; font-weight:600; white-space:nowrap; }
+  .header .subtitle { font-size:11px; color:var(--muted); margin-top:2px; }
+  .hdr-btns { display:flex; gap:6px; flex-wrap:wrap; }
+  .hbtn { background:var(--surface2); border:1px solid var(--border); color:var(--text); padding:5px 10px; border-radius:6px; font-size:12px; cursor:pointer; font-family:var(--sans); white-space:nowrap; }
+  .hbtn:hover { border-color:var(--accent); }
+  .hbtn.on { background:var(--accent); border-color:var(--accent); color:#fff; }
+  .tab-nav { display:flex; overflow-x:auto; background:var(--surface); border-bottom:1px solid var(--border); scrollbar-width:none; }
+  .tab-nav::-webkit-scrollbar { display:none; }
+  .tab-btn { flex:0 0 auto; padding:10px 14px; font-size:12px; font-weight:500; color:var(--muted); background:none; border:none; border-bottom:2px solid transparent; cursor:pointer; white-space:nowrap; font-family:var(--sans); }
+  .tab-btn:hover { color:var(--text); }
+  .tab-btn.active { color:var(--accent); border-bottom-color:var(--accent); }
+  .content { padding:16px; max-width:920px; margin:0 auto; }
+  .panel { display:none; } .panel.active { display:block; }
+  .card { background:var(--surface); border:1px solid var(--border); border-radius:var(--radius); margin-bottom:12px; overflow:hidden; }
+  .card-header { padding:10px 14px; background:var(--surface2); border-bottom:1px solid var(--border); font-size:12px; font-weight:600; color:var(--muted); text-transform:uppercase; letter-spacing:.5px; display:flex; align-items:center; justify-content:space-between; gap:8px; }
+  .card-body { padding:14px; }
+  .data-table { width:100%; border-collapse:collapse; }
+  .data-table tr { border-bottom:1px solid var(--border); }
+  .data-table tr:last-child { border-bottom:none; }
+  .data-table td { padding:8px 0; font-size:13px; vertical-align:top; line-height:1.4; }
+  .data-table td:last-child { text-align:right; font-family:var(--font); font-size:12px; white-space:nowrap; padding-left:8px; }
+  .data-table td.wrap { white-space:normal; }
+  .data-table .label { color:var(--muted); }
+  .data-table .subtotal td { color:var(--text); font-weight:600; border-top:1px solid var(--border); padding-top:10px; }
+  .data-table .total td { color:var(--accent); font-weight:700; font-size:14px; border-top:2px solid var(--accent); padding-top:10px; }
+  .pos { color:var(--green) !important; } .neg { color:var(--red) !important; } .warn { color:var(--yellow) !important; }
+  .stat-row { display:grid; grid-template-columns:repeat(2,1fr); gap:10px; margin-bottom:12px; }
+  @media(min-width:700px){ .stat-row{ grid-template-columns:repeat(4,1fr); } }
+  .stat { background:var(--surface); border:1px solid var(--border); border-radius:var(--radius); padding:12px; min-width:0; }
+  .stat .s-label { font-size:10px; color:var(--muted); text-transform:uppercase; letter-spacing:.5px; margin-bottom:4px; }
+  .stat .s-value { font-size:18px; font-weight:700; font-family:var(--font); overflow-wrap:anywhere; }
+  .s-value.green{color:var(--green);} .s-value.red{color:var(--red);} .s-value.yellow{color:var(--yellow);}
+  .stat .s-sub { font-size:10px; color:var(--muted); margin-top:2px; line-height:1.4; }
+  .slider-group { background:var(--surface); border:1px solid var(--border); border-radius:var(--radius); padding:14px; margin-bottom:10px; }
+  .slider-label { display:flex; justify-content:space-between; align-items:baseline; margin-bottom:8px; gap:8px; }
+  .slider-label span:first-child { font-size:12px; font-weight:500; }
+  .slider-val { font-family:var(--font); font-size:13px; font-weight:700; color:var(--accent); background:var(--surface2); padding:2px 8px; border-radius:4px; min-width:80px; text-align:right; }
+  input[type=range] { width:100%; -webkit-appearance:none; height:4px; border-radius:2px; background:var(--border); outline:none; cursor:pointer; }
+  input[type=range]::-webkit-slider-thumb { -webkit-appearance:none; width:18px; height:18px; border-radius:50%; background:var(--accent); border:2px solid var(--bg); box-shadow:0 0 0 1px var(--accent); }
+  input[type=range]::-moz-range-thumb { width:18px; height:18px; border-radius:50%; background:var(--accent); border:2px solid var(--bg); }
+  .toggle-row { display:flex; border:1px solid var(--border); border-radius:var(--radius); overflow:hidden; margin-bottom:12px; }
+  .toggle-btn { flex:1; padding:10px; font-size:12px; font-weight:600; background:var(--surface); color:var(--muted); border:none; cursor:pointer; font-family:var(--sans); }
+  .toggle-btn.active { background:var(--accent); color:#fff; }
+  .two-col { display:grid; grid-template-columns:1fr; gap:12px; }
+  @media(min-width:640px){ .two-col{ grid-template-columns:1fr 1fr; } }
+  .notice { background:rgba(210,153,34,.1); border:1px solid rgba(210,153,34,.3); border-radius:var(--radius); padding:10px 12px; font-size:12px; color:var(--yellow); margin-bottom:12px; line-height:1.55; }
+  .notice strong { display:block; margin-bottom:2px; }
+  .notice.blue { background:rgba(88,166,255,.08); border-color:rgba(88,166,255,.3); color:#9ecbff; }
+  .notice.red { background:rgba(248,81,73,.08); border-color:rgba(248,81,73,.3); color:#ffa198; }
+  .note { font-size:11px; color:var(--muted); line-height:1.5; font-weight:400; text-transform:none; letter-spacing:0; }
+  .section-label { font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:.8px; color:var(--muted); margin:14px 0 6px; }
+  .section-label:first-child { margin-top:0; }
+  .ts-in { width:100%; max-width:130px; background:var(--surface2); border:1px solid var(--border); color:var(--text); border-radius:6px; padding:6px 8px; font-family:var(--font); font-size:12px; text-align:right; -webkit-appearance:none; }
+  .ts-in[type=month] { max-width:150px; text-align:left; color-scheme:dark; }
+  .ts-in:focus { outline:none; border-color:var(--accent); box-shadow:0 0 0 2px rgba(88,166,255,.2); }
+  .chk { display:flex; align-items:center; gap:8px; font-size:13px; margin-bottom:12px; cursor:pointer; }
+  .chk input { width:16px; height:16px; accent-color:var(--accent); }
+  .dot { display:inline-block; width:7px; height:7px; border-radius:50%; margin-right:6px; vertical-align:middle; flex:0 0 7px; }
+  .dot.ok{background:var(--green);} .dot.est{background:var(--yellow);} .dot.stale{background:var(--orange);} .dot.disp{background:var(--red);}
+  .legend { display:flex; flex-wrap:wrap; gap:14px; font-size:11px; color:var(--muted); margin:4px 0 12px; }
+  .split { position:relative; display:flex; height:24px; border-radius:6px; overflow:hidden; background:var(--surface2); }
+  .split div { display:flex; align-items:center; justify-content:center; font-size:11px; font-weight:700; color:#fff; font-family:var(--font); transition:width .25s; white-space:nowrap; overflow:hidden; }
+  .split::after { content:''; position:absolute; left:50%; top:0; bottom:0; width:2px; background:var(--text); opacity:.8; }
+  .checklist-item { display:flex; align-items:flex-start; gap:10px; padding:10px 0; border-bottom:1px solid var(--border); font-size:13px; }
+  .checklist-item:last-child { border-bottom:none; }
+  .check-dot { flex:0 0 8px; height:8px; width:8px; border-radius:50%; margin-top:5px; }
+  .check-dot.urgent{background:var(--red);} .check-dot.critical{background:var(--orange);} .check-dot.done{background:var(--green);} .check-dot.defer{background:var(--muted);}
+  .check-text { flex:1; } .check-text strong { display:block; } .check-text small { color:var(--muted); line-height:1.5; display:block; margin-top:2px; }
+  .d-row { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; padding:9px 0; border-bottom:1px solid var(--border); }
+  .d-row:last-child { border-bottom:none; }
+  .d-lbl { font-size:13px; flex:1; min-width:0; }
+  .d-in { flex:0 0 auto; }
+  .btn-row { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px; }
+  .btn { padding:9px 14px; background:var(--surface2); border:1px solid var(--border); color:var(--text); border-radius:var(--radius); font-size:12px; font-weight:600; cursor:pointer; font-family:var(--sans); }
+  .btn.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+  .chart-legend { display:flex; flex-wrap:wrap; gap:14px; margin-top:8px; font-size:10px; color:var(--muted); }
+  .chart-legend span { display:flex; align-items:center; gap:4px; }
+  .sw { display:inline-block; width:14px; height:2px; }
+  .disclaimer { font-size:11px; color:var(--muted); text-align:center; padding:16px; border-top:1px solid var(--border); line-height:1.6; }
+  body.present .int, body.present .dot, body.present .legend { display:none !important; }
+</style>
+</head>
+<body class="present">
+<div style="background:#F0A91B;color:#10242B;font:600 13px/1.4 system-ui,sans-serif;padding:8px 14px;text-align:center;position:relative;z-index:9999">Demo with sample data. Names and figures are fictional. <a href="../../" style="color:#10242B">Back to portfolio</a></div>
+<script id="saved-data" type="application/json">{"data": {"homeA": 1250000, "homeAMort": 410000, "homeBVal": 620000, "homeBMort": 185000, "brokerage": 48000, "life": 60000, "k401": 95000, "commAcct": 4200, "bizVal": 35000, "p911": 28000, "p944": 12000, "p944s": 1500, "ford": 9000, "odyssey": 1200, "pw50": 500, "drz": 3500, "trailer": 800, "sports": 2500, "flatbed": 0, "furn": 30000, "cayenne": 14000, "radioArrears": 18000, "bizValTax": 20000, "sellPct": 6, "wattsHomeA": 5200, "wHomeAStart": "2026-01", "epHomeA": 3100, "eHomeAStart": "2026-03", "wattsHomeB": 2900, "wHomeBStart": "2026-01", "epHomeB": 1900, "eHomeBStart": "2026-01", "asOf": "", "incReimb": true, "curSupport": 2400, "tW2": 9500, "tBiz": 1500, "tsAWage": 9500, "tsAOther": 1500, "tsANet": 0.78, "tsBWage": 3200, "tsBOther": 0, "tsBNet": 0.86, "tsOrder": 2400, "w2Net": 7100, "bizNet": 1500, "homeBPmt": 1900, "autoIns": 240, "kidSup": 300, "groc": 900, "shop": 450, "travel": 300, "home": 200, "gas": 260, "util": 320, "phone": 120, "cloth": 100, "dining": 220, "ent": 90, "autom": 80, "med": 110, "misc": 75, "mode": "buyout"}, "clean": true, "exported": "demo"}</script>
+
+<!-- Internal-only data: stripped from the clean copy -->
+
+
+<div class="header">
+  <div class="header-top">
+    <div>
+      <h1>💼 Divorce Financial Model</h1>
+      <div class="subtitle">Sample case · demo data </div>
+    </div>
+    <div class="hdr-btns">
+      
+      
+      <button class="hbtn" onclick="exportCopy(true)">⬆ Share clean copy</button>
+    </div>
+  </div>
+</div>
+
+<div class="tab-nav">
+  <button class="tab-btn active" onclick="show('estate',this)">Estate</button>
+  <button class="tab-btn" onclick="show('reimb',this)">Reimbursements</button>
+  <button class="tab-btn" onclick="show('support',this)">Support</button>
+  
+  <button class="tab-btn" onclick="show('cash',this)">Cash Flow</button>
+  <button class="tab-btn" onclick="show('business',this)">Business</button>
+  
+  <button class="tab-btn" onclick="show('data',this)">⚙ Data</button>
+</div>
+
+<div class="content">
+
+<!-- ═════════════ ESTATE ═════════════ -->
+<div class="panel active" id="panel-estate">
+  <div class="stat-row">
+    <div class="stat"><div class="s-label">Party A Net Share</div><div class="s-value green" id="st-pa">$987,126</div><div class="s-sub" id="st-pa-pct">42.3% of estate</div></div>
+    <div class="stat"><div class="s-label">Party B Net Share</div><div class="s-value red" id="st-pb">$1,347,215</div><div class="s-sub" id="st-pb-pct">57.7% of estate</div></div>
+    <div class="stat"><div class="s-label">Net Community Estate</div><div class="s-value" id="st-estate">$2,334,341</div><div class="s-sub">After assigned debts</div></div>
+    <div class="stat" style="border-color:var(--green)"><div class="s-label">Owed to Party A</div><div class="s-value green" id="st-claim">$200,945</div><div class="s-sub" id="st-claim-sub">Equalization $180,045 + reimb. +$20,900</div></div>
+  </div>
+
+  <div class="card"><div class="card-body">
+    <div class="split"><div id="bar-t" style="background: rgb(46, 160, 67); width: 42.2871%;">42%</div><div id="bar-b" style="background: rgb(218, 54, 51); width: 57.7129%;">58%</div></div>
+    <div class="note" style="display:flex;justify-content:space-between;margin-top:6px"><span>Party A</span><span>white line = 50/50</span><span>Party B</span></div>
+  </div></div>
+
+  <div class="toggle-row">
+    <button class="toggle-btn active" id="m-buyout" onclick="setMode('buyout')">Party B Keeps Home</button>
+    <button class="toggle-btn" id="m-sale" onclick="setMode('sale')">Home Sold</button>
+  </div>
+  <div class="slider-group">
+    <div class="slider-label"><span>Home Value</span><span class="slider-val" id="v-homeA">$1,630,000</span></div>
+    <input type="range" data-k="homeA" min="900000" max="1600000" step="5000">
+    <div class="note" style="margin-top:6px">Every $100K of home value moves the equalization by $50K.</div>
+  </div>
+  <div class="slider-group" id="g-sell" style="display:none">
+    <div class="slider-label"><span>Selling Costs</span><span class="slider-val" id="v-sell">6.0%</span></div>
+    <input type="range" data-k="sellPct" min="1" max="8" step="0.5">
+  </div>
+
+  <div class="card">
+    <div class="card-header"><span>Equalization</span><span class="mono" id="eq-badge">Party B keeps home</span></div>
+    <div class="card-body"><table class="data-table">
+      <tbody><tr><td class="label">Party A net share</td><td id="eq-t">$987,126</td></tr>
+      <tr><td class="label">Party B net share</td><td id="eq-b">$1,347,215</td></tr>
+      <tr class="subtotal"><td>Net community estate</td><td id="eq-e">$2,334,341</td></tr>
+      <tr><td class="label">50/50 target each</td><td id="eq-target">$1,167,171</td></tr>
+      <tr class="subtotal"><td>Equalization (Party B → Party A)</td><td id="eq-eq" class="pos">$180,045</td></tr>
+      <tr><td class="label">Watts / Epstein net (Reimbursements tab)</td><td id="eq-reimb">+$20,900</td></tr>
+      <tr class="total"><td>Total owed to Party A</td><td id="eq-claim">$200,945</td></tr>
+    </tbody></table></div>
+  </div>
+
+  <div class="legend"><span><span class="dot ok"></span>Documented</span><span><span class="dot est"></span>Estimate</span><span><span class="dot stale"></span>Needs refresh</span><span><span class="dot disp"></span>Disputed</span></div>
+
+  <div class="two-col">
+    <div class="card"><div class="card-header"><span>Party A's Side</span><span class="mono pos" id="t-hdr">$987,126</span></div><div class="card-body"><table class="data-table dyn" id="t-table"></table></div></div>
+    <div class="card"><div class="card-header"><span>Party B's Side</span><span class="mono neg" id="b-hdr">$1,347,215</span></div><div class="card-body"><table class="data-table dyn" id="b-table"></table></div></div>
+  </div>
+
+  
+
+  
+</div>
+
+<!-- ═════════════ REIMBURSEMENTS ═════════════ -->
+<div class="panel" id="panel-reimb">
+  <div class="notice blue"><strong>Watts and Epstein, netted</strong>Watts: the spouse with exclusive use of a community house after separation owes the community its rental value. Epstein: a spouse who pays a community debt after separation from separate funds is reimbursed by the community. Each claim is worth half to the other spouse. Both run on both houses.</div>
+  <label class="chk"><input type="checkbox" data-k="incReimb"> Include in "Owed to Party A" on the Estate tab</label>
+
+  <div class="two-col">
+    <div class="card"><div class="card-header">Family home (Party B)</div><div class="card-body"><table class="data-table">
+      <tbody><tr><td class="label">Fair rental value / mo</td><td><input class="ts-in" type="number" data-k="wattsHomeA"></td></tr>
+      <tr><td class="label">Exclusive use since</td><td><input class="ts-in" type="month" data-k="wHomeAStart"></td></tr>
+      <tr><td class="label">Mortgage paid / mo</td><td><input class="ts-in" type="number" data-k="epHomeA"></td></tr>
+      <tr><td class="label">Paying since</td><td><input class="ts-in" type="month" data-k="eHomeAStart"></td></tr>
+    </tbody></table></div></div>
+    <div class="card"><div class="card-header">Second home (Party A)</div><div class="card-body"><table class="data-table">
+      <tbody><tr><td class="label">Fair rental value / mo</td><td><input class="ts-in" type="number" data-k="wattsHomeB"></td></tr>
+      <tr><td class="label">Exclusive use since</td><td><input class="ts-in" type="month" data-k="wHomeBStart"></td></tr>
+      <tr><td class="label">Mortgage paid / mo</td><td><input class="ts-in" type="number" data-k="epHomeB"></td></tr>
+      <tr><td class="label">Paying since</td><td><input class="ts-in" type="month" data-k="eHomeBStart"></td></tr>
+    </tbody></table></div></div>
+  </div>
+  <div class="slider-group" style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+    <span style="font-size:12px">Count through <span class="note">(blank = this month)</span></span>
+    <input class="ts-in" type="month" data-k="asOf">
+  </div>
+
+  <div class="stat-row">
+    <div class="stat"><div class="s-label">Net to Party A, to date</div><div class="s-value green" id="r-total">+$20,900</div><div class="s-sub" id="r-asof">Through Nov 2026</div></div>
+    <div class="stat"><div class="s-label">Accrues per month</div><div class="s-value green" id="r-mo">+$265</div><div class="s-sub">Going forward</div></div>
+  </div>
+
+  <div class="card"><div class="card-header">Calculation</div><div class="card-body"><table class="data-table dyn" id="r-table"></table></div></div>
+
+  
+</div>
+
+<!-- ═════════════ SUPPORT ═════════════ -->
+<div class="panel" id="panel-support">
+  <!-- Generic / extractable temporary support calculator -->
+  <div class="card" style="border-color:var(--yellow)">
+    <div class="card-header" style="background:rgba(210,153,34,.12);color:var(--yellow)"><span>⚖ Temporary Support Calculator</span><span class="mono" id="ts-badge">$0/mo</span></div>
+    <div class="card-body">
+      <div class="two-col">
+        <div>
+          <div class="section-label">Party A — Monthly Gross</div>
+          <table class="data-table">
+            <tbody><tr><td class="label">Wages / salary</td><td><input type="number" class="ts-in" data-k="tsAWage"></td></tr>
+            <tr><td class="label">Self-employment / other</td><td><input type="number" class="ts-in" data-k="tsAOther"></td></tr>
+            <tr><td class="label">Net-of-tax factor</td><td><input type="number" step="0.001" class="ts-in" data-k="tsANet"></td></tr>
+            <tr class="subtotal"><td>Net (est.)</td><td id="ts-a-net">$6,599</td></tr>
+          </tbody></table>
+        </div>
+        <div>
+          <div class="section-label">Party B — Monthly Gross</div>
+          <table class="data-table">
+            <tbody><tr><td class="label">Wages / salary</td><td><input type="number" class="ts-in" data-k="tsBWage"></td></tr>
+            <tr><td class="label">Other recurring income</td><td><input type="number" class="ts-in" data-k="tsBOther"></td></tr>
+            <tr><td class="label">Net-of-tax factor</td><td><input type="number" step="0.001" class="ts-in" data-k="tsBNet"></td></tr>
+            <tr class="subtotal"><td>Net (est.)</td><td id="ts-b-net">$5,785</td></tr>
+          </tbody></table>
+        </div>
+      </div>
+      <table class="data-table" style="margin-top:12px">
+        <tbody><tr><td class="label">Existing order (for comparison)</td><td><input type="number" class="ts-in" data-k="tsOrder"></td></tr>
+      </tbody></table>
+      <div class="stat-row" style="margin:14px 0 10px">
+        <div class="stat"><div class="s-label">Guideline Estimate</div><div class="s-value yellow" id="ts-result">$0</div><div class="s-sub" id="ts-payor">No guideline support</div></div>
+        <div class="stat"><div class="s-label">Existing Order</div><div class="s-value" id="ts-order">$2,124</div></div>
+        <div class="stat"><div class="s-label">Delta vs Order</div><div class="s-value green" id="ts-delta">−$2,124</div></div>
+        <div class="stat"><div class="s-label">Annualized</div><div class="s-value green" id="ts-annual">−$25,488</div></div>
+      </div>
+      <table class="data-table">
+        <tbody><tr><td class="label">40% × higher earner net</td><td id="ts-m-hi">40% × $6,599 = $2,640</td></tr>
+        <tr><td class="label">50% × lower earner net</td><td id="ts-m-lo">50% × $5,785 = −$2,892</td></tr>
+        <tr class="total"><td>Estimate (floor $0)</td><td id="ts-m-res">$0</td></tr>
+      </tbody></table>
+      <div class="notice" style="margin-top:12px"><strong>How to use</strong>40% of the higher earner's net minus 50% of the lower earner's net, floored at $0 — a common shorthand for California temporary-support guidelines. Calibrate the net-of-tax factors until a known prior order reproduces, then trust the deltas, not the absolute number. Courts run full tax treatment in XSpouse/DissoMaster.</div>
+    </div>
+  </div>
+
+  
+
+  
+
+  
+</div>
+
+<!-- ═════════════ DEAL VS TRIAL (internal) ═════════════ -->
+
+
+<!-- ═════════════ CASH FLOW ═════════════ -->
+<div class="panel" id="panel-cash">
+  <div class="stat-row">
+    <div class="stat"><div class="s-label">Monthly Income</div><div class="s-value green" id="cf-inc">$6,686</div><div class="s-sub">W-2 take-home + business</div></div>
+    <div class="stat"><div class="s-label">Monthly Expenses</div><div class="s-value red" id="cf-exp">$9,900</div></div>
+    <div class="stat"><div class="s-label">Surplus / Deficit</div><div class="s-value red" id="cf-net">−$3,214</div></div>
+    <div class="stat"><div class="s-label">Annualized</div><div class="s-value red" id="cf-annual">−$38,568</div></div>
+  </div>
+  <div class="card"><div class="card-header"><span>Monthly Cash Flow</span></div><div class="card-body">
+    <div class="section-label">Income</div>
+    <table class="data-table dyn" id="cf-inc-table"></table>
+    <div class="section-label">Fixed</div>
+    <table class="data-table dyn" id="cf-fix-table"></table>
+    <div class="section-label">Variable (monthly averages)</div>
+    <table class="data-table dyn" id="cf-var-table"></table>
+  </div></div>
+  
+</div>
+
+<!-- ═════════════ BUSINESS ═════════════ -->
+<div class="panel" id="panel-business">
+  <div class="stat-row">
+    <div class="stat"><div class="s-label">Business Value</div><div class="s-value" id="bz-val">$2,313</div><div class="s-sub">Appraised, net asset value</div></div>
+    <div class="stat"><div class="s-label">Net Income (current)</div><div class="s-value yellow" id="bz-inc">~$1,180/mo</div><div class="s-sub" id="bz-inc-sub">Sworn, income declaration</div></div>
+    <div class="stat"><div class="s-label">Gross Commission</div><div class="s-value">~$7,500/mo</div><div class="s-sub">Trailing three months</div></div>
+    <div class="stat"><div class="s-label">Active Clients</div><div class="s-value">6</div><div class="s-sub">Sample figure</div></div>
+  </div>
+  <div class="card"><div class="card-header">Sample Business LLC — Normalized Net Income</div><div class="card-body">
+    <table class="data-table">
+      <tbody><tr><td class="label">Two years ago (normalized)</td><td>$54,000 <span class="note">($4,500/mo)</span></td></tr>
+      <tr><td class="label">Last year (normalized)</td><td>$48,000 <span class="note">($4,000/mo)</span></td></tr>
+      <tr><td class="label">Current year (estimate)</td><td>~$42,000 <span class="note">(~$3,500/mo)</span></td></tr>
+      <tr class="total"><td>Declared self-employment income</td><td id="bz-decl">$1,180/mo</td></tr>
+    </tbody></table>
+    <div class="note" style="margin-top:10px">Sample note: owner perks and one-time expenses are added back before income is used for support.</div>
+  </div></div>
+  <div class="card"><div class="card-header">Valuation &amp; Obligations</div><div class="card-body">
+    <table class="data-table">
+      <tbody><tr><td class="label">Independent appraisal</td><td id="bz-val2">$2,313</td></tr>
+      <tr><td class="label">Business credit card (reflected in valuation)</td><td class="neg">−$4,000</td></tr>
+      <tr><td class="label">Vendor arrears (due if operations stop)</td><td class="neg" id="bz-arrears">~−$42,000</td></tr>
+      <tr><td class="label">Tax exposure (returns not yet prepared)</td><td class="warn">Unknown</td></tr>
+    </tbody></table>
+    <div class="note" style="margin-top:10px">Sample note: record the valuation method and its key assumptions here.</div>
+  </div></div>
+  
+</div>
+
+<!-- ═════════════ OPEN ITEMS (internal) ═════════════ -->
+
+
+<!-- ═════════════ DATA ═════════════ -->
+<div class="panel" id="panel-data">
+  <div class="notice blue"><strong>Every number lives here</strong>Edits save automatically in this browser and update every tab. Export a backup before clearing your browser or switching devices. <span id="save-state">✓ Saved 10:56 AM</span></div>
+  <div class="btn-row">
+    <button class="btn" onclick="exportJSON()">⬇ Export data (JSON)</button>
+    <button class="btn" onclick="$('import-file').click()">⬆ Import data</button>
+    <button class="btn" onclick="resetData()">↺ Reset to file defaults</button>
+    <input type="file" id="import-file" accept=".json,application/json" style="display:none" onchange="importJSON(this)">
+  </div>
+  <div class="legend"><span><span class="dot ok"></span>Documented</span><span><span class="dot est"></span>Estimate</span><span><span class="dot stale"></span>Needs refresh</span><span><span class="dot disp"></span>Disputed</span></div>
+  <div id="data-form" class="dyn"></div>
+</div>
+
+</div>
+
+<div class="disclaimer">Personal financial planning tool. Not legal or tax advice.<br>Estimates only; verify figures against source documents before any court use.</div>
+
+<script>
+// ═══════════════════ PUBLIC SCHEMA ═══════════════════
+// [group, key, label, default, status, source, type]
+const SCHEMA = [
+  ['Real property','homeA','Family home — value',1250000,'est','Estimate; appraisal pending'],
+  ['Real property','homeAMort','Family home — mortgage payoff',410000,'ok','Payoff statement'],
+  ['Real property','homeBVal','Second home — value',620000,'est','Estimate; appraisal pending'],
+  ['Real property','homeBMort','Second home — mortgage',185000,'est','Approximate balance'],
+  ['Party A — financial','brokerage','Community brokerage',48000,'est','Community portion of account'],
+  ['Party A — financial','life','Life insurance cash value',60000,'est','Cash surrender value'],
+  ['Party A — financial','k401','401(k) — community portion',95000,'est','Balance at date of separation'],
+  ['Party A — financial','commAcct','Community bank account',4200,'ok',''],
+  ['Party A — financial','bizVal','Small business',35000,'ok','Independent appraisal'],
+  ['Party A — vehicles & property','p911','Sports car',28000,'est',''],
+  ['Party A — vehicles & property','p944','Classic car',12000,'est',''],
+  ['Party A — vehicles & property','p944s','Project car (non-running)',1500,'est',''],
+  ['Party A — vehicles & property','ford','Pickup truck',9000,'est',''],
+  ['Party A — vehicles & property','odyssey','Minivan',1200,'est',''],
+  ['Party A — vehicles & property','pw50','Youth dirt bike',500,'est',''],
+  ['Party A — vehicles & property','drz','Motorcycle',3500,'est',''],
+  ['Party A — vehicles & property','trailer','Utility trailer',800,'est',''],
+  ['Party A — vehicles & property','sports','Sports equipment',2500,'est',''],
+  ['Party A — vehicles & property','flatbed','Flatbed truck (gifted to family member)',0,'disp',''],
+  ['Party B','furn','Home furnishings',30000,'est',''],
+  ['Party B','cayenne','SUV',14000,'est',''],
+  ['Debts','radioArrears','Business vendor arrears (Party A assumes)',18000,'est','Obligation of the business'],
+  ['Debts','bizValTax','Business tax exposure (split 50/50)',20000,'est','Placeholder until returns are prepared'],
+  ['Home sale','sellPct','Selling costs (%)',6,'est',''],
+  ['Reimbursements','wattsHomeA','Family home fair rental value ($/mo)',5200,'est',''],
+  ['Reimbursements','wHomeAStart','Party B exclusive use since','2026-01','est','','month'],
+  ['Reimbursements','epHomeA','Family home mortgage paid by Party B ($/mo)',3100,'est',''],
+  ['Reimbursements','eHomeAStart','Party B paying since','2026-03','ok','Court order','month'],
+  ['Reimbursements','wattsHomeB','Second home fair rental value ($/mo)',2900,'est',''],
+  ['Reimbursements','wHomeBStart','Party A exclusive use since','2026-01','est','','month'],
+  ['Reimbursements','epHomeB','Second home mortgage paid by Party A ($/mo)',1900,'ok',''],
+  ['Reimbursements','eHomeBStart','Party A paying since','2026-01','est','','month'],
+  ['Reimbursements','asOf','Count through (blank = this month)','','est','','month'],
+  ['Reimbursements','incReimb','Include in total owed to Party A',true,'est','','bool'],
+  ['Support','curSupport','Current temporary support order',2400,'ok','Current court order'],
+  ['Support','tW2','Party A W-2 gross',9500,'ok','Income declaration'],
+  ['Support','tBiz','Party A self-employment income',1500,'ok','Income declaration'],
+  ['Support calculator','tsAWage','Party A wages',9500,'est',''],
+  ['Support calculator','tsAOther','Party A other income',1500,'est',''],
+  ['Support calculator','tsANet','Party A net factor',0.78,'est',''],
+  ['Support calculator','tsBWage','Party B wages',3200,'est',''],
+  ['Support calculator','tsBOther','Party B other income',0,'est',''],
+  ['Support calculator','tsBNet','Party B net factor',0.86,'est',''],
+  ['Support calculator','tsOrder','Existing order',2400,'est',''],
+  ['Cash flow — income','w2Net','W-2 take-home',7100,'ok',''],
+  ['Cash flow — income','bizNet','Business net (pre-tax)',1500,'ok','Income declaration'],
+  ['Cash flow — fixed','homeBPmt','Second home mortgage',1900,'ok',''],
+  ['Cash flow — fixed','autoIns','Auto insurance',240,'ok',''],
+  ['Cash flow — fixed','kidSup','Adult child support (voluntary)',300,'ok',''],
+  ['Cash flow — variable','groc','Groceries',900,'est','Monthly average'],
+  ['Cash flow — variable','shop','Shopping',450,'est',''],
+  ['Cash flow — variable','travel','Travel',300,'est',''],
+  ['Cash flow — variable','home','Home improvement',200,'est',''],
+  ['Cash flow — variable','gas','Fuel',260,'est',''],
+  ['Cash flow — variable','util','Utilities',320,'est',''],
+  ['Cash flow — variable','phone','Phone',120,'est',''],
+  ['Cash flow — variable','cloth','Clothing',100,'est',''],
+  ['Cash flow — variable','dining','Dining out',220,'est',''],
+  ['Cash flow — variable','ent','Entertainment',90,'est',''],
+  ['Cash flow — variable','autom','Auto maintenance',80,'est',''],
+  ['Cash flow — variable','med','Medical',110,'est',''],
+  ['Cash flow — variable','misc','Misc / personal',75,'est',''],
+];
+const VAR_KEYS = ['groc','shop','travel','home','gas','util','phone','cloth','dining','ent','autom','med','misc'];
+const LS = 'divmodel_demo_v1';
+
+// ═══════════════════ INTERNAL DATA (absent in clean copy) ═══════════════════
+let INT = { fields:[], notes:{}, scen:null };
+try { const el = document.getElementById('int-data'); if (el) INT = Object.assign(INT, JSON.parse(el.textContent)); } catch(e) {}
+
+const FIELDS = SCHEMA.map(([g,k,l,v,st,src,type]) => ({g,k,l,v,st,src,type:type||'num'}))
+  .concat(INT.fields.map(f => Object.assign({type:'num', int:true}, f)));
+const FMAP = {}; FIELDS.forEach(f => FMAP[f.k] = f);
+
+function defaults() { const d = { mode:'buyout' }; FIELDS.forEach(f => d[f.k] = f.v); return d; }
+let D = defaults();
+
+// ═══════════════════ UTILS ═══════════════════
+const $ = id => document.getElementById(id);
+const n = x => (typeof x === 'number' && isFinite(x)) ? x : (+x || 0);
+function fmt(v) { v = n(v); const a = Math.abs(Math.round(v)); return (v < 0 ? '−$' : '$') + a.toLocaleString('en-US'); }
+function fmtS(v) { v = n(v); return (v > 0 ? '+' : '') + fmt(v); }
+function fmtK(v) { v = n(v); const a = Math.abs(v), s = v < 0 ? '−$' : '$'; if (a >= 1e6) return s + (a/1e6).toFixed(2) + 'M'; if (a >= 1000) return s + Math.round(a/1000) + 'K'; return s + Math.round(a); }
+function pct(v) { return (n(v) * 100).toFixed(1) + '%'; }
+function set(id, val) { const el = $(id); if (el) el.textContent = val; }
+function html(id, val) { const el = $(id); if (el) el.innerHTML = val; }
+function cls(id, c) { const el = $(id); if (el) el.className = c; }
+function curYM() { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0'); }
+function months(s, e) { if (!s || !e) return 0; const [sy,sm] = s.split('-').map(Number), [ey,em] = e.split('-').map(Number); if (!sy || !ey) return 0; return Math.max(0, (ey-sy)*12 + (em-sm)); }
+function ymLabel(s) { if (!s) return ''; const [y,m] = s.split('-').map(Number); return ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][m-1] + ' ' + y; }
+function dot(k) { const f = FMAP[k]; return f ? `<span class="dot ${f.st}"></span>` : ''; }
+function esc(s) { return String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+function noteFor(k) { const f = FMAP[k]; return INT.notes[k] || (f && f.src) || ''; }
+
+// ═══════════════════ PERSISTENCE ═══════════════════
+function pickKnown(src, def) {
+  const out = {}; if (!src || typeof src !== 'object') return out;
+  Object.keys(def).forEach(k => { if (k in src && typeof src[k] === typeof def[k]) out[k] = src[k]; });
+  return out;
+}
+function loadData() {
+  const def = defaults(); let saved = null;
+  try { const s = localStorage.getItem(LS); if (s) saved = JSON.parse(s); } catch(e) {}
+  if (!saved) { try { const t = ($('saved-data').textContent || '').trim(); if (t) saved = JSON.parse(t).data; } catch(e) {} }
+  D = Object.assign(def, pickKnown(saved, def));
+}
+function save() {
+  try { localStorage.setItem(LS, JSON.stringify(D)); set('save-state', '✓ Saved ' + new Date().toLocaleTimeString([], {hour:'numeric', minute:'2-digit'})); }
+  catch(e) { set('save-state', '⚠ Browser storage unavailable — export to keep changes.'); }
+}
+function resetData() {
+  if (!confirm('Reset every number to the file defaults? Export first if you want a backup.')) return;
+  try { localStorage.removeItem(LS); } catch(e) {}
+  D = defaults(); syncControls(); renderAll(); set('save-state', '↺ Reset to defaults');
+}
+function download(name, text, type) {
+  const blob = new Blob([text], {type}); const url = URL.createObjectURL(blob);
+  const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+function stamp() { return new Date().toISOString().slice(0,10); }
+function exportJSON() { download('divorce_model_data_' + stamp() + '.json', JSON.stringify(D, null, 2), 'application/json'); }
+function importJSON(input) {
+  const file = input.files && input.files[0]; if (!file) return;
+  const r = new FileReader();
+  r.onload = () => { try { const o = JSON.parse(r.result); D = Object.assign(defaults(), pickKnown(o.data || o, defaults())); save(); syncControls(); renderAll(); set('save-state', '✓ Imported ' + file.name); } catch(e) { alert('Could not read that file.'); } input.value = ''; };
+  r.readAsText(file);
+}
+
+// ═══════════════════ EXPORT (full / clean) ═══════════════════
+function exportCopy(clean) {
+  const doc = document.documentElement.cloneNode(true);
+  doc.querySelectorAll('.dyn').forEach(e => e.innerHTML = '');
+  const body = doc.querySelector('body');
+  body.classList.remove('present');
+  let data = D;
+  if (clean) {
+    doc.querySelectorAll('.int').forEach(e => e.remove());
+    body.classList.add('present');
+    data = {}; SCHEMA.forEach(r => data[r[1]] = D[r[1]]); data.mode = D.mode;
+  }
+  // reset to first tab
+  doc.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+  doc.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+  const p0 = doc.querySelector('#panel-estate'); if (p0) p0.classList.add('active');
+  const b0 = doc.querySelector('.tab-btn'); if (b0) b0.classList.add('active');
+  doc.querySelector('#saved-data').textContent = JSON.stringify({ data, clean, exported: stamp() }).replace(/</g, '\\u003c');
+  const out = '<!DOCTYPE html>\n' + doc.outerHTML;
+  download((clean ? 'divorce_model_clean_' : 'divorce_model_full_') + stamp() + '.html', out, 'text/html');
+}
+function togglePresent() {
+  const on = document.body.classList.toggle('present');
+  const b = $('present-btn'); if (b) { b.classList.toggle('on', on); b.textContent = on ? '👁 Exit preview' : '👁 Preview clean'; }
+  // keep preview toggle visible while previewing
+  if (b) b.style.setProperty('display', 'inline-block', 'important');
+  if (on && document.querySelector('.panel.active.int')) show('estate', document.querySelector('.tab-btn'));
+}
+
+// ═══════════════════ CONTROLS ═══════════════════
+function readCtl(el) {
+  const k = el.dataset.k; if (!k) return;
+  let v;
+  if (el.type === 'checkbox') v = el.checked;
+  else if (el.type === 'month') v = el.value || '';
+  else v = el.value === '' ? 0 : +el.value;
+  D[k] = v; save(); syncControls(el); renderAll();
+}
+document.addEventListener('input', e => { if (e.target.dataset && e.target.dataset.k && e.target.type !== 'checkbox') readCtl(e.target); });
+document.addEventListener('change', e => { if (e.target.dataset && e.target.dataset.k && (e.target.type === 'checkbox' || e.target.type === 'month')) readCtl(e.target); });
+function syncControls(except) {
+  document.querySelectorAll('[data-k]').forEach(el => {
+    if (el === except) return;
+    const v = D[el.dataset.k];
+    if (el.type === 'checkbox') el.checked = !!v; else el.value = (v === undefined || v === null) ? '' : v;
+  });
+}
+function setMode(m) {
+  D.mode = m; save();
+  $('m-buyout').classList.toggle('active', m === 'buyout');
+  $('m-sale').classList.toggle('active', m === 'sale');
+  $('g-sell').style.display = m === 'sale' ? '' : 'none';
+  renderAll();
+}
+function show(tab, btn) {
+  document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+  const p = $('panel-' + tab); if (p) p.classList.add('active');
+  if (btn) { btn.classList.add('active'); btn.scrollIntoView({behavior:'smooth', block:'nearest', inline:'center'}); }
+  if (tab === 'deal') renderDealChart(calc());
+}
+
+// ═══════════════════ CALCULATIONS ═══════════════════
+function guideline(aInc, aF, bInc, bF) {
+  const aN = n(aInc) * n(aF), bN = n(bInc) * n(bF);
+  const aHi = aN >= bN, hi = aHi ? aN : bN, lo = aHi ? bN : aN;
+  return { aN, bN, aHi, hi, lo, s: Math.max(0, 0.40*hi - 0.50*lo) };
+}
+
+function calc() {
+  const c = {};
+  // Estate
+  c.homeBEq = n(D.homeBVal) - n(D.homeBMort);
+  c.brok = D.useDOS ? n(D.brokerageDOS) : n(D.brokerage);
+  c.veh = n(D.p911)+n(D.p944)+n(D.p944s)+n(D.ford)+n(D.odyssey)+n(D.pw50)+n(D.drz)+n(D.trailer)+n(D.flatbed);
+  c.tAssets = c.homeBEq + c.brok + n(D.life) + n(D.k401) + n(D.commAcct) + n(D.bizVal) + c.veh + n(D.sports);
+  c.tLiab = n(D.radioArrears);
+  c.tNet = c.tAssets - c.tLiab;
+  c.sellCost = D.mode === 'sale' ? n(D.homeA) * n(D.sellPct) / 100 : 0;
+  c.homeANet = n(D.homeA) - n(D.homeAMort) - c.sellCost;
+  c.bNet = c.homeANet + n(D.furn) + n(D.cayenne);
+  c.estate = c.tNet + c.bNet;
+  c.target = c.estate / 2;
+  c.eq = c.target - c.tNet;
+  // Reimbursements
+  c.asOf = D.asOf || curYM();
+  c.mWP = months(D.wHomeAStart, c.asOf); c.mWR = months(D.wHomeBStart, c.asOf);
+  c.mEP = months(D.eHomeAStart, c.asOf); c.mER = months(D.eHomeBStart, c.asOf);
+  c.rWP =  n(D.wattsHomeA) * c.mWP / 2;
+  c.rWR = -n(D.wattsHomeB)   * c.mWR / 2;
+  c.rEP = -n(D.epHomeA)    * c.mEP / 2;
+  c.rER =  n(D.epHomeB)      * c.mER / 2;
+  c.reimbRaw = c.rWP + c.rWR + c.rEP + c.rER;
+  c.reimb = D.incReimb ? c.reimbRaw : 0;
+  c.reimbMo = (n(D.wattsHomeA) - n(D.wattsHomeB) - n(D.epHomeA) + n(D.epHomeB)) / 2;
+  c.claim = c.eq + c.reimb;
+  // Support — generic calculator
+  c.ts = guideline(n(D.tsAWage)+n(D.tsAOther), D.tsANet, n(D.tsBWage)+n(D.tsBOther), D.tsBNet);
+  c.tsDelta = c.ts.s - n(D.tsOrder);
+  // Support — case scenarios
+  c.scen = [];
+  if (INT.scen) {
+    const tInc = n(D.tW2) + n(D.tBiz);
+    [['s0',10773,3350],['s1',tInc,n(D.bWageSworn)+n(D.bFatherSworn)],['s2',tInc,n(D.bWage)+n(D.bFather)],['s3',tInc,n(D.bImpute)],['s4',tInc,n(D.bWage)]]
+      .forEach(([id,a,b]) => c.scen.push(Object.assign({id,a,b}, INT.scen[id] || {}, {r: guideline(a, D.tF, b, D.bF)})));
+  }
+  // Deal vs trial
+  c.postTotal = n(D.postSupport) * 12 * n(D.postYears);
+  c.supToJ = n(D.curSupport) * n(D.monthsToJudgment);
+  c.supToD = n(D.curSupport) * n(D.monthsToDeal);
+  c.trial = c.claim - c.supToJ - n(D.litCost) - c.postTotal;
+  c.deal = n(D.offerEq) - c.supToD - (D.supportEnds ? 0 : c.postTotal);
+  c.breakeven = c.trial + c.supToD + (D.supportEnds ? 0 : c.postTotal);
+  // Cash flow
+  c.inc = n(D.w2Net) + n(D.bizNet);
+  c.fixed = n(D.homeBPmt) + n(D.curSupport) + n(D.autoIns) + n(D.kidSup);
+  c.varT = VAR_KEYS.reduce((s,k) => s + n(D[k]), 0);
+  c.exp = c.fixed + c.varT;
+  c.cf = c.inc - c.exp;
+  return c;
+}
+
+// ═══════════════════ RENDER ═══════════════════
+function row(label, val, opts) {
+  opts = opts || {};
+  const k = opts.k ? dot(opts.k) : '';
+  const sub = opts.sub ? `<div class="note">${esc(opts.sub)}</div>` : '';
+  const vc = opts.vc ? ` class="${opts.vc}"` : '';
+  return `<tr${opts.tr ? ` class="${opts.tr}"` : ''}><td class="${opts.tr ? '' : 'label'}">${k}${esc(label)}${sub}</td><td${vc}>${val}</td></tr>`;
+}
+
+function renderAll() {
+  const c = calc();
+
+  // ── ESTATE ──
+  set('st-pa', fmt(c.tNet)); set('st-pb', fmt(c.bNet)); set('st-estate', fmt(c.estate));
+  set('st-pa-pct', pct(c.tNet / c.estate) + ' of estate');
+  set('st-pb-pct', pct(c.bNet / c.estate) + ' of estate');
+  set('st-claim', fmt(c.claim));
+  set('st-claim-sub', 'Equalization ' + fmt(c.eq) + (D.incReimb ? ' + reimb. ' + fmtS(c.reimbRaw) : ''));
+  const tp = Math.max(0, Math.min(100, c.tNet / c.estate * 100));
+  const bt = $('bar-t'), bb = $('bar-b');
+  if (bt) { bt.style.width = tp + '%'; bt.textContent = tp.toFixed(0) + '%'; }
+  if (bb) { bb.style.width = (100 - tp) + '%'; bb.textContent = (100 - tp).toFixed(0) + '%'; }
+  set('v-homeA', fmt(D.homeA)); set('v-homeA2', fmt(D.homeA)); set('v-sell', n(D.sellPct).toFixed(1) + '%');
+  set('eq-t', fmt(c.tNet)); set('eq-b', fmt(c.bNet)); set('eq-e', fmt(c.estate)); set('eq-target', fmt(c.target));
+  set('eq-eq', fmt(c.eq)); cls('eq-eq', c.eq >= 0 ? 'pos' : 'neg');
+  set('eq-reimb', D.incReimb ? fmtS(c.reimbRaw) : 'excluded');
+  set('eq-claim', fmt(c.claim));
+  set('eq-badge', D.mode === 'sale' ? 'Sale mode' : 'Party B keeps home');
+  set('t-hdr', fmt(c.tNet)); set('b-hdr', fmt(c.bNet));
+
+  html('t-table',
+    row('Second home equity', fmt(c.homeBEq), {k:'homeBVal', sub: fmt(D.homeBVal) + ' value − ' + fmt(D.homeBMort) + ' mortgage'}) +
+    row('Community brokerage', fmt(c.brok), {k: D.useDOS ? 'useDOS' : 'brokerage', sub: D.useDOS ? 'Valued at 6/2/25 figure' : ''}) +
+    row('Life insurance cash value', fmt(D.life), {k:'life'}) +
+    row('401(k) — community portion', fmt(D.k401), {k:'k401'}) +
+    row('Community bank account', fmt(D.commAcct), {k:'commAcct'}) +
+    row('Small business', fmt(D.bizVal), {k:'bizVal', sub:'Independent appraisal'}) +
+    row('Sports car', fmt(D.p911), {k:'p911', sub:''}) +
+    row('Classic car', fmt(D.p944), {k:'p944', sub:''}) +
+    row('Project car', fmt(D.p944s), {k:'p944s'}) +
+    row('Pickup truck', fmt(D.ford), {k:'ford'}) +
+    row('Minivan', fmt(D.odyssey), {k:'odyssey'}) +
+    row('Youth dirt bike', fmt(D.pw50), {k:'pw50'}) +
+    row('Motorcycle', fmt(D.drz), {k:'drz'}) +
+    row('Utility trailer', fmt(D.trailer), {k:'trailer'}) +
+    row('Sports equipment', fmt(D.sports), {k:'sports'}) +
+    row('Flatbed truck', fmt(D.flatbed), {k:'flatbed', sub:'Gifted to family member'}) +
+    row('Assets', fmt(c.tAssets), {tr:'subtotal'}) +
+    row('Less: business vendor arrears', fmt(-n(D.radioArrears)), {k:'radioArrears', vc:'neg'}) +
+    row('Net', fmt(c.tNet), {tr:'total'})
+  );
+  html('b-table',
+    row('Family home value', fmt(D.homeA), {k:'homeA'}) +
+    row('Less: mortgage payoff', fmt(-n(D.homeAMort)), {k:'homeAMort', vc:'neg'}) +
+    (D.mode === 'sale' ? row('Less: selling costs (' + n(D.sellPct).toFixed(1) + '%)', fmt(-c.sellCost), {vc:'neg'}) : '') +
+    row('Family home equity', fmt(c.homeANet), {tr:'subtotal'}) +
+    row('Home furnishings', fmt(D.furn), {k:'furn'}) +
+    row('SUV', fmt(D.cayenne), {k:'cayenne'}) +
+    row('Net', fmt(c.bNet), {tr:'total'})
+  );
+
+  // What moves your number (internal)
+  if ($('swing-table') && INT.swing) {
+    const L = INT.swing, paydown = 1771 * months('2026-03', c.asOf);
+    const items = [
+      [L.up100, 50000], [L.dn100, -50000], [L.payoff, paydown / 2], [L.homeB, 12500],
+      [L.arrears, -n(D.radioArrears) / 2],
+      [L.brok, D.useDOS ? 0 : -(n(D.brokerageDOS) - n(D.brokerage)) / 2],
+      [L.life, -(250000 - n(D.life)) / 2], [L.flat, -1500], [L.reimb, -c.reimb],
+    ];
+    html('swing-table', items.map(([l,v]) => row(l, fmtS(v), {vc: v >= 0 ? 'pos' : 'neg'})).join(''));
+  }
+
+  // ── REIMBURSEMENTS ──
+  set('r-total', fmtS(c.reimbRaw)); cls('r-total', 's-value ' + (c.reimbRaw >= 0 ? 'green' : 'red'));
+  set('r-asof', 'Through ' + ymLabel(c.asOf) + (D.incReimb ? '' : ' · excluded from total'));
+  set('r-mo', fmtS(c.reimbMo)); cls('r-mo', 's-value ' + (c.reimbMo >= 0 ? 'green' : 'red'));
+  html('r-table',
+    row('Party B\'s use of Family home (Watts)', fmtS(c.rWP), {k:'wattsHomeA', vc:'pos', sub: fmt(D.wattsHomeA) + ' × ' + c.mWP + ' mo ÷ 2'}) +
+    row('Party A\'s use of Second home (Watts)', fmtS(c.rWR), {k:'wattsHomeB', vc:'neg', sub: fmt(D.wattsHomeB) + ' × ' + c.mWR + ' mo ÷ 2'}) +
+    row('Party B\'s Family home payments (Epstein)', fmtS(c.rEP), {k:'epHomeA', vc:'neg', sub: fmt(D.epHomeA) + ' × ' + c.mEP + ' mo ÷ 2'}) +
+    row('Party A\'s Second home payments (Epstein)', fmtS(c.rER), {k:'epHomeB', vc:'pos', sub: fmt(D.epHomeB) + ' × ' + c.mER + ' mo ÷ 2'}) +
+    row('Net to Party A', fmtS(c.reimbRaw), {tr:'total'})
+  );
+
+  // ── SUPPORT (generic) ──
+  set('ts-a-net', fmt(c.ts.aN)); set('ts-b-net', fmt(c.ts.bN));
+  set('ts-result', fmt(c.ts.s)); set('ts-badge', fmt(c.ts.s) + '/mo');
+  set('ts-payor', c.ts.s === 0 ? 'No guideline support' : (c.ts.aHi ? 'Party A pays' : 'Party B pays'));
+  set('ts-order', fmt(D.tsOrder));
+  set('ts-delta', fmtS(c.tsDelta)); cls('ts-delta', 's-value ' + (c.tsDelta < 0 ? 'green' : 'red'));
+  set('ts-annual', fmtS(c.tsDelta * 12)); cls('ts-annual', 's-value ' + (c.tsDelta < 0 ? 'green' : 'red'));
+  set('ts-m-hi', '40% × ' + fmt(c.ts.hi) + ' = ' + fmt(0.4 * c.ts.hi));
+  set('ts-m-lo', '50% × ' + fmt(c.ts.lo) + ' = ' + fmt(-0.5 * c.ts.lo));
+  set('ts-m-res', fmt(c.ts.s));
+
+  // ── SUPPORT (case scenarios, internal) ──
+  if ($('sc-table') && c.scen.length) {
+    const ord = n(D.curSupport);
+    html('sc-table', c.scen.map(s => {
+      const amt = s.r.aHi ? s.r.s : 0;
+      const d = amt - ord;
+      const val = `${fmt(amt)}/mo<div class="note ${s.id === 's0' ? '' : (d < 0 ? 'pos' : 'neg')}">${s.id === 's0' ? 'order: ' + fmt(ord) : fmtS(d) + ' vs order'}</div>`;
+      return `<tr><td class="label wrap"><strong style="color:var(--text)">${esc(s.n || s.id)}</strong><div class="note">${esc(s.d || '')} ${fmt(s.b)}/mo.</div></td><td>${val}</td></tr>`;
+    }).join(''));
+    const s0 = c.scen[0];
+    set('sc-cal', 'Calibration: ' + String(INT.cal || '').replace('{X}', fmt(s0.r.s)));
+  }
+
+  // ── DEAL VS TRIAL (internal) ──
+  if ($('dl-trial')) {
+    set('v-post', fmt(D.postSupport)); set('v-years', n(D.postYears).toFixed(1) + ' yrs');
+    set('dl-trial', fmt(c.trial)); set('dl-deal', fmt(c.deal));
+    const diff = c.deal - c.trial;
+    set('dl-diff', fmtS(diff)); cls('dl-diff', 's-value ' + (diff >= 0 ? 'green' : 'red'));
+    set('dl-diff-sub', diff >= 0 ? 'Deal is better' : 'Trial is better');
+    set('dl-be', fmt(c.breakeven));
+    html('dl-t-table',
+      row('Equalization', fmt(c.eq), {vc:'pos'}) +
+      row('Watts / Epstein net', fmtS(c.reimb)) +
+      row('Support until judgment (' + n(D.monthsToJudgment) + ' mo)', fmt(-c.supToJ), {vc:'neg'}) +
+      row('Your cost to judgment', fmt(-n(D.litCost)), {vc:'neg'}) +
+      row('Post-judgment support', fmt(-c.postTotal), {vc:'neg', sub: fmt(D.postSupport) + '/mo × ' + n(D.postYears) + ' yrs'}) +
+      row('Net', fmt(c.trial), {tr:'total'})
+    );
+    html('dl-d-table',
+      row('Equalization offered', fmt(D.offerEq), {vc:'pos'}) +
+      row('Watts / Epstein', 'waived') +
+      row('Support until deal (' + n(D.monthsToDeal) + ' mo)', fmt(-c.supToD), {vc:'neg'}) +
+      row('Post-judgment support', D.supportEnds ? 'terminated' : fmt(-c.postTotal), {vc: D.supportEnds ? 'pos' : 'neg'}) +
+      row('Net', fmt(c.deal), {tr:'total'})
+    );
+    if ($('panel-deal') && $('panel-deal').classList.contains('active')) renderDealChart(c);
+  }
+
+  // ── CASH FLOW ──
+  set('cf-inc', fmt(c.inc)); set('cf-exp', fmt(c.exp));
+  set('cf-net', fmt(c.cf)); cls('cf-net', 's-value ' + (c.cf >= 0 ? 'green' : 'red'));
+  set('cf-annual', fmt(c.cf * 12)); cls('cf-annual', 's-value ' + (c.cf >= 0 ? 'green' : 'red'));
+  html('cf-inc-table',
+    row('W-2 take-home', fmt(D.w2Net), {k:'w2Net', vc:'pos'}) +
+    row('Business net (pre-tax)', fmt(D.bizNet), {k:'bizNet', vc:'pos'}) +
+    row('Income', fmt(c.inc), {tr:'subtotal'}));
+  html('cf-fix-table',
+    row('Second home mortgage', fmt(-n(D.homeBPmt)), {k:'homeBPmt', vc:'neg'}) +
+    row('Spousal support', fmt(-n(D.curSupport)), {k:'curSupport', vc:'neg'}) +
+    row('Auto insurance', fmt(-n(D.autoIns)), {k:'autoIns', vc:'neg'}) +
+    row('Adult child support (voluntary)', fmt(-n(D.kidSup)), {k:'kidSup', vc:'neg'}) +
+    row('Fixed', fmt(-c.fixed), {tr:'subtotal'}));
+  html('cf-var-table', VAR_KEYS.map(k => row(FMAP[k].l, fmt(-n(D[k])), {k, vc:'neg'})).join('') + row('Variable', fmt(-c.varT), {tr:'subtotal'}) + row('Monthly surplus / deficit', fmt(c.cf), {tr:'total'}));
+  if ($('cf-fl-table') && FMAP.fl150Total) {
+    const v = c.exp - n(D.fl150Total);
+    html('cf-fl-table',
+      row('Model expenses', fmt(c.exp)) +
+      row('Sworn total expenses (income declaration, Item 13)', fmt(D.fl150Total), {k:'fl150Total'}) +
+      row('Model vs. sworn', fmtS(v), {tr:'subtotal', vc: Math.abs(v) > 500 ? 'warn' : 'pos'}));
+  }
+
+  // ── BUSINESS ──
+  set('bz-val', fmt(D.bizVal)); set('bz-val2', fmt(D.bizVal)); set('bz-arrears', '~' + fmt(-n(D.radioArrears)));
+  set('bz-inc', '~' + fmt(D.tBiz) + '/mo'); set('bz-decl', fmt(D.tBiz) + '/mo');
+  if (FMAP.tBiz && FMAP.tBiz.src) set('bz-inc-sub', 'Sworn, ' + FMAP.tBiz.src);
+}
+
+// ═══════════════════ DATA FORM ═══════════════════
+function buildDataForm() {
+  const host = $('data-form'); if (!host) return;
+  const groups = {}, order = [];
+  FIELDS.forEach(f => { if (!groups[f.g]) { groups[f.g] = []; order.push(f.g); } groups[f.g].push(f); });
+  host.innerHTML = order.map(g => {
+    const fs = groups[g], allInt = fs.every(f => f.int);
+    return `<div class="card${allInt ? ' int' : ''}"><div class="card-header">${esc(g)}</div><div class="card-body">${fs.map(f => {
+      const inp = f.type === 'bool' ? `<input type="checkbox" data-k="${f.k}" style="width:18px;height:18px;accent-color:var(--accent)">`
+        : f.type === 'month' ? `<input class="ts-in" type="month" data-k="${f.k}">`
+        : `<input class="ts-in" type="number" step="any" data-k="${f.k}">`;
+      const note = INT.notes[f.k] ? `<div class="note int">${esc(INT.notes[f.k])}</div>` : (f.src ? `<div class="note">${esc(f.src)}</div>` : '');
+      return `<div class="d-row${f.int ? ' int' : ''}"><div class="d-lbl"><span class="dot ${f.st}"></span>${esc(f.l)}${note}</div><div class="d-in">${inp}</div></div>`;
+    }).join('')}</div></div>`;
+  }).join('');
+}
+
+// ═══════════════════ CHART ═══════════════════
+function renderDealChart(c) {
+  const cv = $('deal-chart'); if (!cv) return;
+  const dpr = window.devicePixelRatio || 1, W = cv.offsetWidth || 600, H = 220;
+  if (!cv.offsetWidth) return;
+  cv.width = W*dpr; cv.height = H*dpr; cv.style.height = H + 'px';
+  const ctx = cv.getContext('2d'); ctx.setTransform(dpr,0,0,dpr,0,0); ctx.clearRect(0,0,W,H);
+  const pad = {t:16, r:16, b:30, l:62}, cW = W-pad.l-pad.r, cH = H-pad.t-pad.b, maxY = 15;
+  const yr = [...Array(31).keys()].map(i => i/2);
+  const post = n(D.postSupport)*12;
+  const trial = yr.map(y => c.claim - c.supToJ - n(D.litCost) - post*y);
+  const deal  = yr.map(y => n(D.offerEq) - c.supToD - (D.supportEnds ? 0 : post*y));
+  const all = trial.concat(deal, [0]);
+  let mn = Math.min(...all), mx = Math.max(...all); if (mx === mn) mx = mn + 1;
+  const X = y => pad.l + y/maxY*cW, Y = v => pad.t + cH - (v-mn)/(mx-mn)*cH;
+  ctx.strokeStyle = '#30363d'; ctx.setLineDash([3,3]); ctx.beginPath(); ctx.moveTo(pad.l, Y(0)); ctx.lineTo(pad.l+cW, Y(0)); ctx.stroke(); ctx.setLineDash([]);
+  const line = (arr, col) => { ctx.beginPath(); arr.forEach((v,i) => i ? ctx.lineTo(X(yr[i]), Y(v)) : ctx.moveTo(X(yr[i]), Y(v))); ctx.strokeStyle = col; ctx.lineWidth = 2.5; ctx.stroke(); };
+  line(trial, '#58a6ff'); line(deal, '#3fb950');
+  const py = Math.min(maxY, n(D.postYears));
+  ctx.fillStyle = '#d29922'; ctx.beginPath(); ctx.arc(X(py), Y(c.claim - c.supToJ - n(D.litCost) - post*py), 5, 0, Math.PI*2); ctx.fill();
+  ctx.fillStyle = '#8b949e'; ctx.font = '10px -apple-system,sans-serif'; ctx.textAlign = 'center';
+  [0,3,6,9,12,15].forEach(y => ctx.fillText(y + ' yr', X(y), H - pad.b + 14));
+  ctx.textAlign = 'right';
+  for (let i = 0; i <= 4; i++) { const v = mn + (mx-mn)*i/4; ctx.fillText(fmtK(v), pad.l - 6, Y(v) + 3); }
+}
+
+// ═══════════════════ INIT ═══════════════════
+document.addEventListener('DOMContentLoaded', () => {
+  loadData();
+  buildDataForm();
+  syncControls();
+  setMode(D.mode === 'sale' ? 'sale' : 'buyout');
+  renderAll();
+  let t; window.addEventListener('resize', () => { clearTimeout(t); t = setTimeout(() => { if ($('panel-deal') && $('panel-deal').classList.contains('active')) renderDealChart(calc()); }, 150); });
+});
+</script>
+
+
+
+</body></html>

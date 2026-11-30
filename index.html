@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Toby Salgado | AI-built business software</title>
+<meta name="description" content="Three business applications built with AI-assisted development and used daily by 23 people in legal and debt relief operations.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,600;12..96,800&family=Instrument+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --petrol: #0C4553;
+    --petrol-deep: #082F39;
+    --ink: #10242B;
+    --paper: #F5F8F8;
+    --mist: #D9E6E8;
+    --marigold: #F0A91B;
+    --sky: #8FD0DC;
+    --muted: #4C646B;
+    --display: "Bricolage Grotesque", "Helvetica Neue", Arial, sans-serif;
+    --body: "Instrument Sans", "Helvetica Neue", Arial, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0;
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--body);
+    font-size: 1.0625rem;
+    line-height: 1.55;
+  }
+  a { color: inherit; }
+  a:focus-visible { outline: 3px solid var(--marigold); outline-offset: 3px; border-radius: 2px; }
+  .wrap { max-width: 68rem; margin: 0 auto; padding: 0 1.5rem; }
+
+  /* Hero */
+  .hero { background: var(--petrol); color: #fff; padding: 2rem 0 4rem; }
+  .who { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .5rem 2rem; font-size: 1rem; }
+  .who strong { font-family: var(--display); font-weight: 600; font-size: 1.125rem; }
+  .who span { color: var(--mist); }
+  .hero h1 {
+    font-family: var(--display);
+    font-weight: 800;
+    font-size: clamp(2.5rem, 7.2vw, 5.25rem);
+    line-height: .98;
+    letter-spacing: -.025em;
+    margin: 4.5rem 0 1.5rem;
+    max-width: 17ch;
+    text-wrap: balance;
+  }
+  .hero .lede { font-size: 1.25rem; line-height: 1.45; max-width: 36rem; margin: 0; color: #EAF2F3; }
+
+  .people { margin-top: 3.5rem; }
+  .people p { margin: 0 0 1rem; font-family: var(--display); font-weight: 600; font-size: 1.25rem; }
+  .dots { display: flex; flex-wrap: wrap; gap: .5rem; list-style: none; margin: 0; padding: 0; }
+  .dots li { width: 1.5rem; height: 1.5rem; border-radius: 50%; }
+  .d-att { background: var(--marigold); }
+  .d-adm { background: #fff; }
+  .d-neg { background: var(--sky); }
+  .dots .gap { width: .75rem; background: none; }
+  .legend { display: flex; flex-wrap: wrap; gap: .5rem 1.75rem; margin: 1.25rem 0 0; padding: 0; list-style: none; font-size: .9375rem; color: #EAF2F3; }
+  .legend li { display: flex; align-items: center; gap: .5rem; }
+  .legend i { width: .75rem; height: .75rem; border-radius: 50%; display: inline-block; }
+  .people .note { font-family: var(--body); font-weight: 400; font-size: .875rem; color: var(--mist); margin: 1rem 0 0; }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .hero .dots li { opacity: 0; transform: scale(.4); animation: arrive .35s ease-out forwards; animation-delay: calc(var(--i) * 45ms + 250ms); }
+    @keyframes arrive { to { opacity: 1; transform: none; } }
+  }
+
+  /* Applications */
+  .apps { padding: 4.5rem 0 1rem; }
+  .apps h2, .background h2 {
+    font-family: var(--display);
+    font-weight: 800;
+    font-size: clamp(1.75rem, 3.6vw, 2.5rem);
+    letter-spacing: -.02em;
+    line-height: 1.05;
+    margin: 0 0 2.5rem;
+  }
+  .app {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 1.25rem;
+    padding: 2.25rem 0;
+    border-top: 2px solid var(--petrol);
+  }
+  .app h3 { font-family: var(--display); font-weight: 800; font-size: 1.75rem; line-height: 1.1; letter-spacing: -.015em; margin: 0 0 .5rem; }
+  .status { margin: 0; color: var(--petrol); font-weight: 600; }
+  .what p { margin: 0 0 1rem; max-width: 34rem; }
+  .what ul { margin: 0; padding-left: 1.1rem; max-width: 34rem; }
+  .what li { margin-bottom: .35rem; }
+  .what li::marker { color: var(--petrol); }
+  .side { font-size: .9375rem; }
+  .side .dots { gap: .3rem; margin-bottom: .75rem; }
+  .side .dots li { width: .875rem; height: .875rem; }
+  .side .d-adm { background: var(--petrol); }
+  .side .d-neg { background: #3FA3B5; }
+  .side p { margin: 0 0 1rem; color: var(--muted); }
+  .side p b { color: var(--ink); font-weight: 600; }
+  .open {
+    display: inline-block;
+    background: var(--petrol);
+    color: #fff;
+    font-weight: 600;
+    text-decoration: none;
+    padding: .7rem 1.1rem;
+    border-radius: .375rem;
+  }
+  .open:hover { background: var(--petrol-deep); }
+  .private { color: var(--muted); margin: 0; }
+
+  @media (min-width: 54rem) {
+    .app { grid-template-columns: 15rem 1fr 15rem; gap: 2.5rem; }
+  }
+
+  /* Background */
+  .background { background: var(--mist); padding: 4rem 0; margin-top: 3rem; }
+  .background .cols { display: grid; gap: 1.5rem 3rem; grid-template-columns: 1fr; }
+  .background h3 { font-family: var(--display); font-weight: 600; font-size: 1.25rem; margin: 0 0 .35rem; line-height: 1.2; }
+  .background p { margin: 0; max-width: 30rem; }
+  @media (min-width: 46rem) { .background .cols { grid-template-columns: 1fr 1fr; } }
+
+  footer { padding: 2.5rem 0 3.5rem; }
+  footer .wrap { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 1rem 2rem; align-items: baseline; }
+  footer p { margin: 0; color: var(--muted); font-size: .9375rem; }
+  footer a { font-weight: 600; color: var(--petrol); }
+</style>
+</head>
+<body>
+
+<header class="hero">
+  <div class="wrap">
+    <div class="who">
+      <strong>Toby Salgado</strong>
+      <span>Entrepreneur, AI implementation, business systems</span>
+    </div>
+
+    <h1>I build the software my operations run on.</h1>
+    <p class="lede">Three applications, built with AI-assisted development and shaped by the people who use them. Two run every day inside legal and debt relief teams. The third is a product in development.</p>
+
+    <div class="people">
+      <p>23 people work in these tools</p>
+      <ul class="dots" aria-hidden="true">
+        <li class="d-att" style="--i:0"></li><li class="d-att" style="--i:1"></li><li class="d-att" style="--i:2"></li><li class="d-att" style="--i:3"></li><li class="d-att" style="--i:4"></li><li class="d-att" style="--i:5"></li>
+        <li class="gap"></li>
+        <li class="d-adm" style="--i:6"></li><li class="d-adm" style="--i:7"></li><li class="d-adm" style="--i:8"></li><li class="d-adm" style="--i:9"></li><li class="d-adm" style="--i:10"></li><li class="d-adm" style="--i:11"></li>
+        <li class="gap"></li>
+        <li class="d-neg" style="--i:12"></li><li class="d-neg" style="--i:13"></li><li class="d-neg" style="--i:14"></li><li class="d-neg" style="--i:15"></li><li class="d-neg" style="--i:16"></li><li class="d-neg" style="--i:17"></li><li class="d-neg" style="--i:18"></li><li class="d-neg" style="--i:19"></li><li class="d-neg" style="--i:20"></li><li class="d-neg" style="--i:21"></li><li class="d-neg" style="--i:22"></li>
+      </ul>
+      <ul class="legend">
+        <li><i class="d-att"></i>6 attorneys</li>
+        <li><i class="d-adm"></i>6 administrators</li>
+        <li><i class="d-neg"></i>11 negotiators</li>
+      </ul>
+      <p class="note">User counts are per deployment, added together.</p>
+    </div>
+  </div>
+</header>
+
+<main>
+  <section class="apps">
+    <div class="wrap">
+      <h2>The applications</h2>
+
+      <article class="app">
+        <div>
+          <h3>UA Deal Tracker</h3>
+          <p class="status">In production, 11 users</p>
+        </div>
+        <div class="what">
+          <p>A legal operations platform that manages consumer-protection cases as they move between an intake team and partner law firms. It replaced a cycle of manual searches, spreadsheet exports and re-keying.</p>
+          <ul>
+            <li>Stage-by-stage pipeline from referral to settlement to payment</li>
+            <li>Revenue forecasting and pipeline analytics</li>
+            <li>Client profiles tied to every open matter</li>
+            <li>Secure sign-in with a live cloud database</li>
+          </ul>
+        </div>
+        <div class="side">
+          <ul class="dots" aria-hidden="true">
+            <li class="d-att"></li><li class="d-att"></li><li class="d-att"></li><li class="d-att"></li><li class="d-att"></li>
+            <li class="d-adm"></li><li class="d-adm"></li><li class="d-adm"></li><li class="d-adm"></li><li class="d-adm"></li><li class="d-adm"></li>
+          </ul>
+          <p><b>5 attorneys, 6 administrators</b><br>Built on Firebase Authentication and Firestore.</p>
+          <p class="private">Holds live client files, so access is by walkthrough on request.</p>
+        </div>
+      </article>
+
+      <article class="app">
+        <div>
+          <h3>Slate Operations Dashboard</h3>
+          <p class="status">Deployed, 12 users</p>
+        </div>
+        <div class="what">
+          <p>An operations dashboard for a debt settlement team. It tells managers which cases need attention today and shows how each negotiator is performing.</p>
+          <ul>
+            <li>Case prioritization and an at-risk view</li>
+            <li>Negotiator performance analytics</li>
+            <li>Revenue tracking and case movement</li>
+            <li>Daily directives for each rep</li>
+          </ul>
+        </div>
+        <div class="side">
+          <ul class="dots" aria-hidden="true">
+            <li class="d-att"></li>
+            <li class="d-neg"></li><li class="d-neg"></li><li class="d-neg"></li><li class="d-neg"></li><li class="d-neg"></li><li class="d-neg"></li><li class="d-neg"></li><li class="d-neg"></li><li class="d-neg"></li><li class="d-neg"></li><li class="d-neg"></li>
+          </ul>
+          <p><b>11 negotiators, 1 attorney</b><br>Automated data pipeline through Pipedream and GitHub.</p>
+          <a class="open" href="demos/slate/">Try the demo</a>
+        </div>
+      </article>
+
+      <article class="app">
+        <div>
+          <h3>Divorce Financial Modeling</h3>
+          <p class="status">Independent product, in development</p>
+        </div>
+        <div class="what">
+          <p>An interactive model that lets someone going through a divorce see the whole financial picture and test settlement options before agreeing to one.</p>
+          <ul>
+            <li>Asset allocation and equalization</li>
+            <li>Support calculations and cash flow</li>
+            <li>Side-by-side settlement scenarios</li>
+            <li>Runs in the browser as a single file, with no account or server</li>
+          </ul>
+        </div>
+        <div class="side">
+          <p><b>Thirteen versions so far</b><br>Self-contained HTML and JavaScript.</p>
+          <a class="open" href="demos/divorce/">Try the demo</a>
+        </div>
+      </article>
+    </div>
+  </section>
+
+  <section class="background">
+    <div class="wrap">
+      <h2>Background</h2>
+      <div class="cols">
+        <div>
+          <h3>Operator first</h3>
+          <p>I build these tools for teams I work with every day, so each one starts from a real bottleneck and gets tested by the people it is meant to help.</p>
+        </div>
+        <div>
+          <h3>Entrepreneur</h3>
+          <p>Business development, operational leadership, entrepreneurial mentoring, workshops and authorship.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <p>Demos run on sample data. No client information is shown.</p>
+    <p><a href="https://tobysalgado.com/">tobysalgado.com</a></p>
+  </div>
+</footer>
+
+</body>
+</html>
