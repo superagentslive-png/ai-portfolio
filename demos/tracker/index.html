@@ -1,0 +1,1622 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Deal Tracker — demo</title>
+<link href="https://fonts.googleapis.com/css2?family=Spectral:wght@500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+<script>
+/* Demo build: an in-memory stand-in for the database and sign-in. Nothing leaves this page. */
+(function(){
+  const store={}, listeners={};
+  const col=n=>store[n]||(store[n]=new Map());
+  const clone=v=>JSON.parse(JSON.stringify(v));
+  const snap=n=>({forEach(cb){ col(n).forEach((v,id)=>cb({id, data:()=>clone(v)})); }});
+  const pending=new Set();
+  function notify(n){ if(pending.has(n)) return; pending.add(n); setTimeout(()=>{ pending.delete(n); (listeners[n]||[]).slice().forEach(cb=>cb(snap(n))); },0); }
+  function apply(op){
+    const c=col(op.n);
+    if(op.t==='set') c.set(op.id, (op.merge && c.has(op.id)) ? Object.assign({}, c.get(op.id), clone(op.d)) : clone(op.d));
+    else if(op.t==='update'){ if(!c.has(op.id)) throw new Error('No document to update'); c.set(op.id, Object.assign({}, c.get(op.id), clone(op.d))); }
+    else if(op.t==='delete') c.delete(op.id);
+  }
+  function docRef(n,id){ return { _n:n, _id:id,
+    async get(){ const v=col(n).get(id); return { exists:v!==undefined, data:()=>v===undefined?undefined:clone(v) }; },
+    async set(d,o){ apply({t:'set',n,id,d,merge:!!(o&&o.merge)}); notify(n); },
+    async update(d){ apply({t:'update',n,id,d}); notify(n); },
+    async delete(){ apply({t:'delete',n,id}); notify(n); } }; }
+  const db={
+    collection(n){ return { doc:id=>docRef(n,id),
+      onSnapshot(cb){ (listeners[n]=listeners[n]||[]).push(cb); setTimeout(()=>cb(snap(n)),0);
+        return ()=>{ listeners[n]=(listeners[n]||[]).filter(x=>x!==cb); }; } }; },
+    batch(){ const ops=[]; return {
+      set(ref,d,o){ ops.push({t:'set',n:ref._n,id:ref._id,d,merge:!!(o&&o.merge)}); },
+      update(ref,d){ ops.push({t:'update',n:ref._n,id:ref._id,d}); },
+      delete(ref){ ops.push({t:'delete',n:ref._n,id:ref._id}); },
+      async commit(){ ops.forEach(apply); new Set(ops.map(o=>o.n)).forEach(notify); } }; }
+  };
+  let user={email:'demo@example.com'}; const cbs=[];
+  const auth={ get currentUser(){ return user; },
+    onAuthStateChanged(cb){ cbs.push(cb); setTimeout(()=>cb(user),0); },
+    signInWithEmailAndPassword(){ user={email:'demo@example.com'}; cbs.forEach(cb=>cb(user)); return Promise.resolve(); },
+    signOut(){ user=null; cbs.forEach(cb=>cb(null)); return Promise.resolve(); } };
+  window.firebase={ initializeApp(){}, auth:()=>auth, firestore:()=>db };
+})();
+</script>
+
+
+<style>
+  :root{
+    --bg:#0B0F14; --panel:#121821; --panel-alt:#182029; --panel-raise:#1D2732;
+    --border:#26313D; --border-soft:#1C2731;
+    --text:#E8F2FF; --text-dim:#7EC4F0; --text-faint:#5A8DB8;
+    --gold:#C7A24C; --gold-dim:#8C7433; --gold-glow:rgba(199,162,76,0.14);
+    --green:#4F9D6E; --green-glow:rgba(79,157,110,0.14);
+    --red:#C1584A; --red-glow:rgba(193,88,74,0.14);
+    --blue:#5A87C4; --blue-glow:rgba(90,135,196,0.14);
+    --purple:#8B7BB8; --purple-glow:rgba(139,123,184,0.14);
+    --serif:'Spectral',Georgia,serif; --sans:'Inter',system-ui,sans-serif;
+    --mono:'JetBrains Mono',ui-monospace,Menlo,monospace;
+  }
+  *{box-sizing:border-box;}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:var(--sans);-webkit-font-smoothing:antialiased;}
+  .wrap{max-width:1500px;margin:0 auto;padding:28px 24px 60px;}
+  h1{font-family:var(--serif);font-size:21px;font-weight:600;margin:0 0 4px;}
+  .sub{font-size:12.5px;color:var(--text-faint);margin-bottom:16px;line-height:1.5;}
+
+  .login-wrap{min-height:100vh;display:flex;align-items:center;justify-content:center;}
+  .login-box{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:36px 34px;width:360px;max-width:92vw;}
+  .login-box h1{text-align:center;color:var(--gold);}
+  .login-box .sub{text-align:center;margin-bottom:22px;}
+  .login-box .field{margin-bottom:14px;}
+  .login-box label{display:block;font-size:11px;text-transform:uppercase;letter-spacing:.7px;color:var(--text-faint);margin-bottom:6px;}
+  .login-box input{width:100%;background:var(--panel-alt);border:1px solid var(--border);border-radius:6px;color:var(--text);font-size:13.5px;padding:10px 12px;}
+  .login-box input:focus{outline:none;border-color:var(--gold-dim);}
+  .login-btn{width:100%;background:var(--gold);color:#1A1408;border:none;border-radius:6px;padding:11px;font-weight:600;font-size:13px;cursor:pointer;margin-top:6px;}
+  .login-error{color:var(--red);font-size:12px;margin-top:12px;text-align:center;min-height:16px;}
+
+  .topbar{display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:16px;}
+  .user-chip{font-size:12px;color:var(--text-dim);display:flex;align-items:center;gap:10px;white-space:nowrap;}
+  .signout-btn{background:transparent;border:1px solid var(--border);color:var(--text-faint);border-radius:5px;padding:5px 10px;font-size:11.5px;cursor:pointer;}
+
+  .tabs{display:flex;gap:6px;margin-bottom:18px;flex-wrap:wrap;}
+  .tab{padding:9px 15px;border-radius:6px 6px 0 0;font-size:12.5px;cursor:pointer;color:var(--text-dim);border:1px solid var(--border);border-bottom:none;background:var(--panel);}
+  .tab.active{background:var(--panel-alt);color:var(--gold);border-color:var(--gold-dim);}
+  .page{display:none;} .page.active{display:block;}
+
+  .kpis{display:grid;grid-template-columns:repeat(6,1fr);gap:1px;background:var(--border);border:1px solid var(--border);border-radius:8px;overflow:hidden;margin-bottom:18px;}
+  .kpi{background:var(--panel);padding:13px 14px;}
+  .kpi .label{font-size:9.5px;letter-spacing:.7px;text-transform:uppercase;color:var(--text-faint);margin-bottom:6px;}
+  .kpi .value{font-family:var(--serif);font-size:21px;font-weight:600;}
+  .kpi .value.green{color:var(--green);} .kpi .value.red{color:var(--red);} .kpi .value.gold{color:var(--gold);}
+
+  .toolbar{display:flex;gap:8px;margin-bottom:12px;align-items:center;flex-wrap:wrap;}
+  .search{background:var(--panel);border:1px solid var(--border);border-radius:6px;padding:8px 12px;color:var(--text);font-size:13px;width:190px;}
+  .search::placeholder{color:var(--text-faint);}
+  .filter-chip{padding:6px 11px;border-radius:14px;font-size:11.5px;cursor:pointer;border:1px solid var(--border);color:var(--text-dim);background:var(--panel);}
+  .filter-chip.active{background:var(--gold-glow);border-color:var(--gold-dim);color:var(--gold);}
+  .filter-chip.vt-active{background:var(--purple-glow);border-color:var(--purple);color:var(--purple);}
+  .spacer{flex:1;}
+  .btn{background:var(--gold);color:#1A1408;border:none;border-radius:5px;padding:9px 13px;font-weight:600;font-size:12px;cursor:pointer;}
+  .btn.ghost{background:transparent;color:var(--text-dim);border:1px solid var(--border);}
+  .btn:disabled{opacity:.4;cursor:not-allowed;}
+  select.stage-filter{background:var(--panel);border:1px solid var(--border);color:var(--text-dim);border-radius:6px;font-size:12px;padding:7px 9px;cursor:pointer;}
+
+  .flag-note{background:var(--red-glow);border:1px solid var(--red);color:var(--red);border-radius:6px;padding:9px 13px;font-size:12px;margin-bottom:12px;line-height:1.5;}
+  .info-note{background:var(--panel-alt);border:1px solid var(--border);color:var(--text-dim);border-radius:6px;padding:9px 13px;font-size:12px;margin-bottom:12px;line-height:1.5;}
+
+  table{width:100%;border-collapse:collapse;font-size:13px;background:var(--panel);border:1px solid var(--border);border-radius:8px;overflow:hidden;}
+  thead th{background:var(--panel-alt);text-align:left;padding:9px 10px;font-size:10.5px;font-weight:700;text-transform:uppercase;letter-spacing:.5px;color:var(--text-dim);border-bottom:1px solid var(--border);white-space:nowrap;}
+  tbody td{padding:8px 10px;border-bottom:1px solid var(--border-soft);vertical-align:middle;font-weight:500;}
+  tbody tr:hover{background:var(--panel-alt);}
+  .name{font-weight:700;font-size:13.5px;} .subtext{font-size:11px;font-weight:500;color:var(--text-dim);font-family:var(--mono);}
+  select{background:var(--panel-raise);color:var(--text);border:1px solid var(--border);border-radius:5px;font-size:12px;font-weight:600;padding:5px 5px;cursor:pointer;max-width:150px;}
+  input.inline{background:var(--panel-raise);color:var(--text);border:1px solid var(--border);border-radius:5px;font-size:12px;font-weight:600;padding:5px 6px;width:78px;font-family:var(--mono);}
+  input.notes{width:150px;font-family:var(--sans);}
+  .st-sent{color:var(--blue);} .st-approved{color:var(--gold);} .st-declined{color:var(--red);}
+  .st-progress{color:var(--gold);} .st-final{color:var(--green);} .st-none{color:var(--text-faint);}
+  .vt-badge{font-size:9px;padding:2px 6px;border-radius:8px;background:var(--purple-glow);color:var(--purple);font-weight:600;}
+  .firm-badge{font-size:9px;padding:2px 6px;border-radius:8px;background:var(--blue-glow);color:var(--blue);font-weight:600;white-space:nowrap;}
+  select.firm-select{color:var(--blue);font-size:11px;max-width:150px;}
+  .summary-value{color:var(--text-faint);font-style:italic;}
+  tr.client-row .client-toggle{cursor:pointer;}
+  tr.client-row .client-toggle:hover .name{color:var(--gold);}
+  tr.client-row .chevron{display:inline-block;width:14px;color:var(--gold-dim);font-weight:700;}
+  tr.detail-row td{background:var(--panel-raise);}
+  tr.detail-row td:first-child{padding-left:26px;}
+  .aging-chip{font-size:9.5px;padding:2px 6px;border-radius:8px;white-space:nowrap;}
+  .aging-ok{background:var(--green-glow);color:var(--green);}
+  .aging-warn{background:var(--gold-glow);color:var(--gold);}
+  .aging-late{background:var(--red-glow);color:var(--red);}
+  .empty{padding:36px;text-align:center;color:var(--text-faint);}
+
+  .section-title{font-family:var(--serif);font-size:13px;font-weight:600;margin:18px 0 9px;}
+  .funnel{display:flex;gap:6px;margin-bottom:18px;flex-wrap:wrap;}
+  .funnel-stage{flex:1;min-width:92px;background:var(--panel);border:1px solid var(--border);border-radius:8px;padding:10px 11px;cursor:pointer;}
+  .funnel-stage:hover{border-color:var(--gold-dim);}
+  .funnel-stage.active{border-color:var(--gold);background:var(--gold-glow);}
+  .funnel-stage .fn-label{font-size:9px;letter-spacing:.4px;text-transform:uppercase;color:var(--text-faint);margin-bottom:5px;line-height:1.3;}
+  .funnel-stage .fn-value{font-family:var(--serif);font-size:19px;font-weight:600;}
+  .funnel-stage.fn-lost .fn-value{color:var(--red);}
+  .funnel-stage.fn-won .fn-value{color:var(--green);}
+
+  .status-line{font-size:12px;margin:9px 0;font-family:var(--mono);}
+  .status-line.ok{color:var(--green);} .status-line.err{color:var(--red);}
+
+  .modal-backdrop{position:fixed;inset:0;background:rgba(5,7,10,.75);display:none;align-items:flex-start;justify-content:center;padding-top:5vh;z-index:50;overflow-y:auto;}
+  .modal-backdrop.open{display:flex;}
+  .modal{background:var(--panel);border:1px solid var(--border);border-radius:10px;width:620px;max-width:94vw;padding:24px 26px;max-height:88vh;overflow-y:auto;margin-bottom:5vh;}
+  .modal h3{font-family:var(--serif);margin:0 0 4px;font-size:18px;}
+  .modal .desc{font-size:12.5px;color:var(--text-faint);margin-bottom:14px;line-height:1.5;}
+  .field{margin-bottom:11px;}
+  .field label{display:block;font-size:11px;text-transform:uppercase;letter-spacing:.7px;color:var(--text-faint);margin-bottom:5px;}
+  .field input,.field select{width:100%;background:var(--panel-alt);border:1px solid var(--border);border-radius:6px;color:var(--text);font-size:12.5px;padding:8px 10px;}
+  .modal-actions{display:flex;justify-content:flex-end;gap:9px;margin-top:13px;}
+  .preview-table{width:100%;border-collapse:collapse;font-size:12px;margin:9px 0;}
+  .preview-table th{text-align:left;padding:6px 8px;font-size:10px;color:var(--text-faint);border-bottom:1px solid var(--border);}
+  .preview-table td{padding:6px 8px;border-bottom:1px solid var(--border-soft);}
+  .preview-table .rm{color:var(--red);cursor:pointer;font-size:11px;}
+  .add-row-form{display:flex;gap:7px;align-items:center;margin-top:9px;flex-wrap:wrap;}
+  .add-row-form select,.add-row-form input{background:var(--panel-alt);border:1px solid var(--border);border-radius:5px;color:var(--text);font-size:12px;padding:6px 8px;}
+  .row-delete{cursor:pointer;color:var(--text-faint);font-size:15px;line-height:1;padding:2px 6px;border-radius:4px;}
+  .row-delete:hover{color:var(--red);background:rgba(255,255,255,.06);}
+  .toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);background:var(--panel);border:1px solid var(--border);border-radius:8px;padding:10px 16px;font-size:12.5px;display:flex;align-items:center;gap:14px;box-shadow:0 6px 20px rgba(0,0,0,.35);z-index:999;opacity:0;pointer-events:none;transition:opacity .2s;}
+  .toast.show{opacity:1;pointer-events:auto;}
+  /* ---- Client profile ---- */
+  .client-link{cursor:pointer;border-bottom:1px dotted var(--gold-dim);}
+  .client-link:hover{color:var(--gold);border-bottom-color:var(--gold);}
+  .profile-backdrop{position:fixed;inset:0;background:rgba(5,7,10,.72);display:none;z-index:60;}
+  .profile-backdrop.open{display:block;}
+  .profile{position:absolute;top:0;right:0;bottom:0;width:860px;max-width:96vw;background:var(--bg);border-left:1px solid var(--border);overflow-y:auto;padding:26px 30px 40px;box-shadow:-20px 0 50px rgba(0,0,0,.45);}
+  .profile-head{display:flex;align-items:center;gap:14px;margin-bottom:20px;flex-wrap:wrap;}
+  .profile-head .back{cursor:pointer;color:var(--text-dim);font-size:20px;line-height:1;padding:2px 6px;border-radius:5px;}
+  .profile-head .back:hover{background:var(--panel-alt);color:var(--gold);}
+  .profile-head h2{font-family:var(--serif);font-size:22px;font-weight:600;margin:0;flex:1;}
+  .profile-head h2 .subtext{display:block;margin-top:3px;}
+  .profile-actions{display:flex;gap:8px;flex-wrap:wrap;}
+  .profile-actions a.btn{text-decoration:none;display:inline-block;}
+  .card{background:var(--panel);border:1px solid var(--border);border-radius:8px;padding:18px 20px;margin-bottom:16px;}
+  .card h3{font-family:var(--serif);font-size:15px;font-weight:600;margin:0 0 14px;display:flex;align-items:center;justify-content:space-between;}
+  .card h3 .plus{cursor:pointer;color:var(--gold);font-size:20px;line-height:1;padding:0 6px;}
+  .detail-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:14px 18px;}
+  .detail{min-width:0;}
+  .detail .dl{font-size:11px;font-weight:700;color:var(--text-dim);margin-bottom:4px;}
+  .detail .dv{font-size:13px;font-weight:500;word-break:break-word;min-height:18px;}
+  .detail .dv.faint{color:var(--text-faint);}
+  .detail input,.detail select{width:100%;background:var(--panel-raise);border:1px solid var(--border);border-radius:5px;color:var(--text);font-size:12.5px;padding:6px 8px;}
+  .detail input:focus,.detail select:focus{outline:none;border-color:var(--gold-dim);}
+  .detail.wide{grid-column:span 2;}
+  .profile table{font-size:12.5px;}
+  .note{padding:10px 0;border-bottom:1px solid var(--border-soft);display:flex;gap:14px;align-items:flex-start;}
+  .note:last-child{border-bottom:none;}
+  .note .when{font-family:var(--mono);font-size:11px;color:var(--text-faint);white-space:nowrap;padding-top:2px;min-width:120px;}
+  .note .body{flex:1;font-size:13px;line-height:1.5;white-space:pre-wrap;}
+  .note .who{font-size:11px;color:var(--text-faint);margin-top:3px;}
+  .note .rm{color:var(--text-faint);cursor:pointer;font-size:13px;padding:0 4px;} .note .rm:hover{color:var(--red);}
+  .note-form{display:flex;gap:8px;margin-top:10px;}
+  .note-form textarea{flex:1;background:var(--panel-alt);border:1px solid var(--border);border-radius:6px;color:var(--text);font-size:13px;padding:9px 11px;font-family:var(--sans);min-height:64px;resize:vertical;}
+  .note-form textarea:focus{outline:none;border-color:var(--gold-dim);}
+  .status-pill{font-size:10px;padding:2px 8px;border-radius:9px;font-weight:700;}
+  .status-pill.active{background:var(--green-glow);color:var(--green);}
+  .status-pill.inactive{background:var(--red-glow);color:var(--red);}
+  .status-pill.other{background:var(--gold-glow);color:var(--gold);}
+  @media (max-width:760px){ .detail-grid{grid-template-columns:repeat(2,1fr);} .profile{padding:18px;} }
+  .toast .undo-link{color:var(--gold,#d4af37);cursor:pointer;font-weight:600;text-transform:uppercase;font-size:11px;letter-spacing:.5px;}
+  .bars{display:flex;align-items:flex-end;gap:10px;height:190px;padding:10px 4px 0;border-bottom:1px solid var(--border);}
+  .bar-col{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;min-width:0;}
+  .bar{width:100%;max-width:64px;border-radius:4px 4px 0 0;min-height:2px;}
+  .bar.actual{background:var(--green);} .bar.proj{background:var(--gold);opacity:.85;} .bar.now{background:var(--gold);outline:2px solid var(--gold);outline-offset:2px;}
+  .bar-val{font-family:var(--mono);font-size:10.5px;color:var(--text-dim);margin-bottom:4px;white-space:nowrap;}
+  .bar-labels{display:flex;gap:10px;padding:6px 4px 0;}
+  .bar-labels div{flex:1;text-align:center;font-size:11px;color:var(--text-faint);min-width:0;}
+  .bar-labels .n{display:block;font-family:var(--mono);font-size:10px;}
+  .legend{display:flex;gap:16px;font-size:11px;color:var(--text-faint);margin-top:10px;}
+  .legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px;}
+  .hbar{height:8px;border-radius:4px;background:var(--gold);}
+  .tag{font-size:9.5px;padding:2px 7px;border-radius:8px;font-weight:700;white-space:nowrap;}
+  .tag.red{background:var(--red-glow);color:var(--red);} .tag.gold{background:var(--gold-glow);color:var(--gold);}
+  .pct-good{color:var(--green);font-weight:700;} .pct-mid{color:var(--gold);font-weight:700;} .pct-bad{color:var(--red);font-weight:700;}
+  .stage-filter-note{font-size:11px;color:var(--text-faint);}
+  .stagebar{display:flex;gap:6px;margin-bottom:12px;flex-wrap:wrap;}
+  .stagebar .funnel-stage{min-width:84px;}
+  .stagebar .funnel-stage .fn-sub{font-size:10px;color:var(--text-faint);font-family:var(--mono);margin-top:3px;}
+  .forecast{background:var(--panel);border:1px solid var(--gold-dim);border-radius:8px;padding:14px 16px;margin-bottom:14px;}
+  .forecast-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;flex-wrap:wrap;gap:8px;}
+  .forecast-head h3{font-family:var(--serif);font-size:16px;margin:0;color:var(--gold);}
+  .forecast-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:1px;background:var(--border);border:1px solid var(--border);border-radius:6px;overflow:hidden;margin-bottom:12px;}
+  .forecast-grid .kpi .value{font-size:19px;}
+  .forecast-grid .kpi .hint{font-size:10.5px;color:var(--text-faint);margin-top:4px;}
+  .forecast-inputs{display:flex;gap:14px;align-items:center;flex-wrap:wrap;font-size:12px;color:var(--text-dim);}
+  .forecast-inputs input{background:var(--panel-raise);border:1px solid var(--border);border-radius:5px;color:var(--text);font-family:var(--mono);font-size:12px;padding:5px 7px;width:90px;}
+  .forecast-proj{font-family:var(--serif);font-size:22px;color:var(--green);font-weight:600;}
+  .forecast-note{font-size:11px;color:var(--text-faint);margin-top:8px;line-height:1.5;}
+  @media (max-width:760px){ .forecast-grid{grid-template-columns:repeat(2,1fr);} .kpis{grid-template-columns:repeat(2,1fr);} }
+</style>
+</head>
+<body>
+<div style="background:#F0A91B;color:#10242B;font:600 13px/1.4 system-ui,sans-serif;padding:8px 14px;text-align:center;position:relative;z-index:9999">Demo with sample data. Clients, creditors and figures are fictional, and changes reset on reload. <a href="../../" style="color:#10242B">Back to portfolio</a></div>
+<div class="toast" id="undoToast"><span id="undoToastMsg"></span><span class="undo-link" id="undoToastAction" onclick="undoLastAdd()">Undo</span></div>
+
+<div id="loginScreen" class="login-wrap">
+  <div class="login-box">
+    <h1>UA Deal Tracker</h1>
+    <div class="sub">Demo: press Sign In. No email or password needed.</div>
+    <div class="field"><label>Email</label><input id="loginEmail" type="email"></div>
+    <div class="field"><label>Password</label><input id="loginPassword" type="password"></div>
+    <button class="login-btn" onclick="doSignIn()">Sign In</button>
+    <div class="login-error" id="loginError"></div>
+  </div>
+</div>
+
+<div id="appScreen" class="wrap" style="display:none;">
+  <div class="topbar">
+    <div>
+      <h1>UA Deal Tracker</h1>
+      <div class="sub">One row per individual tradeline. Every stage change is date-stamped so you can see what's stuck and where.</div>
+    </div>
+    <div class="user-chip"><span id="currentUserEmail"></span><button class="signout-btn" onclick="doSignOut()">Sign out</button></div>
+  </div>
+  <div class="status-line" id="globalStatus" style="display:none;"></div>
+
+  <div class="tabs">
+    <div class="tab active" id="tabPipeline" onclick="switchTab('pipeline')">Pipeline</div>
+    <div class="tab" id="tabClients" onclick="switchTab('clients')">By Client</div>
+    <div class="tab" id="tabPayouts" onclick="switchTab('payouts')">Funnel &amp; Payouts</div>
+    <div class="tab" id="tabLost" onclick="switchTab('lost')">Lost</div>
+    <div class="tab" id="tabForecast" onclick="switchTab('forecast')">Forecast</div>
+  </div>
+
+  <div class="page active" id="pagePipeline">
+    <div class="kpis" id="kpiStrip"></div>
+    <div class="section-title" style="margin-top:0;">Live by stage <span class="subtext" style="font-family:var(--sans);">— click a stage to filter and forecast</span></div>
+    <div class="stagebar" id="stageBar"></div>
+    <div id="stageForecast"></div>
+    <div class="toolbar">
+      <input class="search" id="searchBox" placeholder="Search name..." oninput="render()">
+      <select class="stage-filter" id="stageFilter" onchange="render()"></select>
+      <div class="filter-chip" id="vtAll" onclick="setVT(null)">All Types</div>
+      <div class="filter-chip" id="vtFDCPA" onclick="setVT('FDCPA')">FDCPA</div>
+      <div class="filter-chip" id="vtFCRA" onclick="setVT('FCRA')">FCRA</div>
+      <div class="filter-chip" id="vtTCPA" onclick="setVT('TCPA')">TCPA</div>
+      <div class="filter-chip" id="chipStuck" onclick="toggleStuck()">Stuck 14+ days</div>
+      <div class="filter-chip" id="chipMissing" onclick="toggleMissing()">Missing $</div>
+      <div class="spacer"></div>
+      <button class="btn ghost" onclick="openAddModal()">+ Add client</button>
+      <button class="btn ghost" onclick="exportData()">Export</button>
+      <button class="btn" onclick="openPasteModal()">Paste referral list</button>
+    </div>
+    <div style="overflow-x:auto;">
+    <table>
+      <thead><tr>
+        <th>Client</th><th>Type</th><th>Firm</th><th>Creditor</th><th>#</th><th>ST</th>
+        <th>Stage</th><th>In Stage</th><th>Total Days</th><th>Client Amount</th><th>Waived</th><th>Settlement Amount</th><th>Notes</th><th></th>
+      </tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+    </div>
+  </div>
+
+  <div class="page" id="pageClients">
+    <div class="info-note">Everything grouped by client — their full picture across all tradelines, for follow-up calls.</div>
+    <div class="kpis" id="clientKpis"></div>
+    <div style="overflow-x:auto;"><table>
+      <thead><tr><th>Client</th><th>Email</th><th>ST</th><th>Tradelines</th><th>Live</th><th>Lost</th><th>Stages</th><th>Client Amount</th><th>Waived</th><th>Settlement Amount</th></tr></thead>
+      <tbody id="clientRows"></tbody>
+    </table></div>
+  </div>
+
+  <div class="page" id="pagePayouts">
+    <div class="info-note">Funnel covers all live tradelines (<span id="funnelTotal"></span>). Click a stage to see who's sitting there.</div>
+    <div class="section-title">Funnel</div>
+    <div class="funnel" id="funnelBar"></div>
+    <div class="kpis" id="payoutKpis"></div>
+    <div id="followupSection" style="display:none;">
+      <div class="section-title" id="followupTitle"></div>
+      <div style="overflow-x:auto;"><table>
+        <thead><tr><th>Client</th><th>Email</th><th>Creditor</th><th>Type</th><th>ST</th><th>In Stage</th><th>Notes</th></tr></thead>
+        <tbody id="followupRows"></tbody>
+      </table></div>
+    </div>
+    <div class="section-title">Settled &amp; Payment Tracking</div>
+    <div style="overflow-x:auto;"><table>
+      <thead><tr><th>Client</th><th>Creditor</th><th>Stage</th><th>Waived</th><th>Settlement Amount</th><th>Settled</th><th>Payment Aging</th></tr></thead>
+      <tbody id="payoutRows"></tbody>
+    </table></div>
+  </div>
+
+  <div class="page" id="pageForecast">
+    <div class="info-note">All dollar figures are total partner fees (what creditors pay Harbor Law Group). Timing comes from your own stage timestamps. Follows the FDCPA/FCRA/TCPA filter on the Pipeline tab.</div>
+
+    <div class="section-title">1 · Total partner fees — agreed, potential, expected</div>
+    <div class="kpis" id="cashKpis" style="grid-template-columns:repeat(5,1fr);"></div>
+    <div class="forecast-note" style="margin:-8px 0 14px;">Counted as <strong>one fee per client + creditor</strong> — two Northline Bank tradelines for the same client = one ~$2K fee. Files with a settlement amount entered use it; the rest use your average fee.</div>
+    <div class="section-title">Fee pipeline by stage <span class="subtext" style="font-family:var(--sans);">— close rates are editable; history shown for reference</span></div>
+    <div style="overflow-x:auto;"><table>
+      <thead><tr><th>Stage</th><th>Fee files</th><th>Tradelines</th><th>Potential (100%)</th><th>Close rate</th><th>History</th><th>Expected</th></tr></thead>
+      <tbody id="rateRows"></tbody></table></div>
+    <div class="forecast-inputs" style="margin:10px 0 16px;"><label>Average fee for files without an amount $ <input type="number" min="0" id="avgFeeInput" onchange="lsSet('fc_avgfee',this.value);render()"></label>
+      <button class="btn ghost" onclick="resetRates()">Reset close rates</button><span class="stage-filter-note" id="avgFeeNote"></span></div>
+    <div class="section-title">Expected partner fees by month</div>
+    <div class="card"><div id="cashChart"></div><div class="forecast-note" id="cashNote"></div></div>
+
+    <div class="section-title">2 · Stage-to-stage conversion &amp; speed</div>
+    <div style="overflow-x:auto;"><table>
+      <thead><tr><th>Step</th><th>Reached</th><th>Moved on</th><th>Dropped</th><th>Still sitting</th><th>Conversion</th><th>Avg days</th><th></th></tr></thead>
+      <tbody id="convRows"></tbody></table></div>
+
+    <div class="section-title">3 · By creditor</div>
+    <div style="overflow-x:auto;"><table>
+      <thead><tr><th>Creditor</th><th>Fee files</th><th>Live</th><th>Paid</th><th>Lost</th><th>Paid rate</th><th>Avg fee</th><th>Agreed</th><th>Potential (live)</th><th>Expected (live)</th></tr></thead>
+      <tbody id="credRows"></tbody></table></div>
+
+    <div class="section-title">4 · Weekly flow (last 8 weeks)</div>
+    <div style="overflow-x:auto;"><table>
+      <thead><tr><th>Week of</th><th>New in</th><th>Moved forward</th><th>Paid</th><th>Lost</th><th style="width:38%;">Forward moves</th></tr></thead>
+      <tbody id="weekRows"></tbody></table></div>
+
+    <div class="section-title">5 · Data hygiene</div>
+    <div class="kpis" id="hygKpis"></div>
+    <div class="info-note" style="margin-top:-6px;">Fill client amounts right here — they save straight to the tracker. Furthest-along files first, since those drive the forecast most.</div>
+    <div style="overflow-x:auto;"><table>
+      <thead><tr><th>Client</th><th>Creditor</th><th>Stage</th><th>Missing</th><th>Client Amount</th><th>Settlement Amount</th></tr></thead>
+      <tbody id="hygRows"></tbody></table></div>
+  </div>
+
+  <div class="page" id="pageLost">
+    <div class="info-note">Declined by partner or creditor gave no offer. Terminal — kept here for pattern analysis, out of the working pipeline.</div>
+    <div class="kpis" id="lostKpis"></div>
+    <div class="section-title">Lost by Creditor</div>
+    <div style="overflow-x:auto;"><table>
+      <thead><tr><th>Creditor</th><th>Count</th><th>Total Debt</th></tr></thead>
+      <tbody id="lostByCreditor"></tbody>
+    </table></div>
+    <div class="section-title">Lost by State</div>
+    <div style="overflow-x:auto;"><table>
+      <thead><tr><th>State</th><th>Count</th><th>Total Debt</th></tr></thead>
+      <tbody id="lostByState"></tbody>
+    </table></div>
+    <div class="section-title">All Lost Files</div>
+    <div class="filter-bar" style="margin-bottom:10px;"><input type="text" class="search" id="lostSearch" placeholder="Search lost by name or creditor..." oninput="renderLost()">
+      <span class="stage-filter-note">Declined by mistake? Change the stage to reopen it — it moves back to Pipeline and the change is date-stamped.</span></div>
+    <div style="overflow-x:auto;"><table>
+      <thead><tr><th>Client</th><th>Type</th><th>Creditor</th><th>ST</th><th>Stage</th><th>Client Amount</th><th>Notes</th></tr></thead>
+      <tbody id="lostRows"></tbody>
+    </table></div>
+  </div>
+</div>
+
+<div class="profile-backdrop" id="profileBackdrop" onclick="if(event.target===this) closeProfile()">
+  <div class="profile" id="profilePanel"></div>
+</div>
+
+<div class="modal-backdrop" id="addBackdrop">
+  <div class="modal">
+    <h3>Add a new client</h3>
+    <div class="desc">Add each tradeline one at a time.</div>
+    <div class="field"><label>Client Name</label><input id="addName"></div>
+    <div class="field"><label>Email</label><input id="addEmail"></div>
+    <div class="field"><label>State</label><input id="addState" placeholder="CA"></div>
+    <div class="field"><label>Violation Type</label><select id="addVT"><option>FDCPA</option><option>FCRA</option><option>TCPA</option></select></div>
+    <div class="field"><label>Partner Firm</label><input id="addFirm" value="Harbor Law Group"></div>
+    <div class="add-row-form">
+      <select id="addCreditor"><option>Northline Bank</option><option>Crestview Bank</option><option>Harlan Bank</option><option>Keystone Lending</option><option>Union Federal</option><option>Summit Card</option><option>Brightway</option><option>Alder Financial</option><option>First Pioneer</option></select>
+      <input id="addDebt" type="number" step="0.01" placeholder="Debt $" style="width:100px;">
+      <button class="btn ghost" onclick="addTradelineToForm()">+ Add tradeline</button>
+    </div>
+    <table class="preview-table" id="addFormRows"></table>
+    <div class="status-line" id="addStatus"></div>
+    <div class="modal-actions">
+      <button class="btn ghost" onclick="closeAddModal()">Cancel</button>
+      <button class="btn" onclick="submitAddClient()">Save</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="pasteBackdrop">
+  <div class="modal" style="width:820px;">
+    <h3>Paste referral list</h3>
+    <div class="desc">Paste the raw text list you sent your partner firm — same numbered/blank-line format as usual. This is parsed directly here (no AI call, nothing leaves your browser) and matched against existing clients by name. Review everything below before it touches the database.</div>
+    <div class="field"><label>Partner Firm</label><input id="pasteFirm" value="Harbor Law Group"></div>
+    <div class="field"><label>Raw text</label><textarea id="pasteText" style="width:100%;min-height:160px;background:var(--panel-alt);border:1px solid var(--border);border-radius:6px;color:var(--text);font-family:var(--mono);font-size:12px;padding:10px;"></textarea></div>
+    <div class="modal-actions" style="justify-content:flex-start;">
+      <button class="btn" onclick="runPasteParse()">Parse</button>
+    </div>
+    <div class="status-line" id="pasteStatus"></div>
+    <div id="pastePreviewArea"></div>
+    <div class="modal-actions">
+      <button class="btn ghost" onclick="closePasteModal()">Cancel</button>
+      <button class="btn" id="pasteConfirmBtn" style="display:none;" onclick="confirmPasteImport()">Add to tracker</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const firebaseConfig = { projectId: "demo" };
+firebase.initializeApp(firebaseConfig);
+const auth = firebase.auth();
+const db = firebase.firestore();
+
+// Full 12-stage flow. LOST_STAGES are terminal exits handled on their own tab.
+const STAGES = [
+  "Sent to Partner","Approved","Retainer Sent","Retainer Signed","Demand Letter Sent",
+  "Offer Received","Offer Sent to Client","Client Accepted","Settlement Sent",
+  "Settlement Signed","Awaiting Payment","Paid"
+];
+const LOST_STAGES = ["Declined","No Offer"];
+const ALL_STAGES = STAGES.concat(LOST_STAGES);
+const VIOLATION_TYPES = ["FDCPA","FCRA","TCPA"];
+const CREDITORS = ["Northline Bank","Crestview Bank","Harlan Bank","Keystone Lending","Union Federal","Summit Card","Brightway","Alder Financial","First Pioneer"];
+const SEED = (function(R){const d=n=>n==null?null:new Date(Date.now()-n*864e5).toISOString().slice(0,10);R.forEach(r=>{['sentDate','demandLetterDate','paidDate','stageDate','settlementSignedDate'].forEach(k=>r[k]=d(r[k]));r.stageHistory.forEach(h=>h.date=d(h.date));});return R;})([{"client_id":"DM100200","name":"Naomi Jovanovic","state":"NC","creditor":"Keystone Lending","instance":1,"stage":"Client Accepted","sentDate":49,"demandLetterDate":25,"paidDate":null,"email":"naomi.jovanovic@example.com","violationType":"FDCPA","originalDebt":880,"debtWaived":null,"referralFee":2000,"notes":"Follow up Friday","stageDate":6,"stageHistory":[{"stage":"Sent to Partner","date":49},{"stage":"Approved","date":41},{"stage":"Retainer Sent","date":32},{"stage":"Retainer Signed","date":29},{"stage":"Demand Letter Sent","date":25},{"stage":"Offer Received","date":14},{"stage":"Offer Sent to Client","date":11},{"stage":"Client Accepted","date":6}],"settlementSignedDate":null,"partnerFirm":"Harbor Law Group"},{"client_id":"DM100200","name":"Naomi Jovanovic","state":"NC","creditor":"Keystone Lending","instance":2,"stage":"Client Accepted","sentDate":49,"demandLetterDate":25,"paidDate":null,"email":"naomi.jovanovic@example.com","violationType":"FDCPA","originalDebt":null,"debtWaived":null,"referralFee":null,"notes":"Client confirmed call log","stageDate":6,"stageHistory":[{"stage":"Sent to Partner","date":49},{"stage":"Approved","date":41},{"stage":"Retainer Sent","date":32},{"stage":"Retainer Signed","date":29},{"stage":"Demand Letter Sent","date":25},{"stage":"Offer Received","date":14},{"stage":"Offer Sent to Client","date":11},{"stage":"Client Accepted","date":6}],"settlementSignedDate":null,"partnerFirm":"Harbor Law Group"},{"client_id":"DM100200","name":"Naomi Jovanovic","state":"NC","creditor":"Northline Bank","instance":1,"stage":"Offer Received","sentDate":38,"demandLetterDate":7,"paidDate":null,"email":"naomi.jovanovic@example.com","violationType":"FDCPA","originalDebt":2300,"debtWaived":null,"referralFee":null,"notes":"Waiting on signed retainer","stageDate":4,"stageHistory":[{"stage":"Sent to Partner","date":38},{"stage":"Approved","date":29},{"stage":"Retainer Sent","date":21},{"stage":"Retainer Signed","date":16},{"stage":"Demand Letter Sent","date":7},{"stage":"Offer Received","date":4}],"settlementSignedDate":null,"partnerFirm":"Harbor Law Group"},{"client_id":"DM100337","name":"Elias Yamada","state":"MI","creditor":"First Pioneer","instance":1,"stage":"Sent to Partner","sentDate":9,"demandLetterDate":null,"paidDate":null,"email":"elias.yamada@example.com","violationType":"FDCPA","originalDebt":640,"debtWaived":null,"referralFee":null,"notes":"Client confirmed call log","stageDate":9,"stageHistory":[{"stage":"Sent to Partner","date":9}],"settlementSignedDate":null,"partnerFirm":"Harbor Law Group"},{"client_id":"DM100337","name":"Elias Yamada","state":"MI","creditor":"Union Federal","instance":1,"stage":"Retainer Sent","sentDate":15,"demandLetterDate":null,"paidDate":null,"email":"elias.yamada@example.com","violationType":"FDCPA","originalDebt":5200,"debtWaived":null,"referralFee":null,"notes":"","stageDate":4,"stageHistory":[{"stage":"Sent to Partner","date":15},{"stage":"Approved","date":9},{"stage":"Retainer Sent","date":4}],"settlementSignedDate":null,"partnerFirm":"Harbor Law Group"},{"client_id":"DM100337","name":"Elias Yamada","state":"MI","creditor":"Union Federal","instance":2,"stage":"Retainer Sent","sentDate":15,"demandLetterDate":null,"paidDate":null,"email":"elias.yamada@example.com","violationType":"FDCPA","originalDebt":5510,"debtWaived":null,"referralFee":null,"notes":"","stageDate":4,"stageHistory":[{"stage":"Sent to Partner","date":15},{"stage":"Approved","date":9},{"stage":"Retainer Sent","date":4}],"settlementSignedDate":null,"partnerFirm":"Harbor Law Group"},{"client_id":"DM100474","name":"Priya Fontaine","state":"FL","creditor":"Crestview Bank","instance":1,"stage":"Approved","sentDate":23,"demandLetterDate":null,"paidDate":null,"email":"priya.fontaine@example.com","violationType":"TCPA","originalDebt":1150,"debtWaived":null,"referralFee":null,"notes":"","stageDate":16,"stageHistory":[{"stage":"Sent to Partner","date":23},{"stage":"Approved","date":16}],"settlementSignedDate":null,"partnerFirm":"Harbor Law Group"},{"client_id":"DM100474","name":"Priya Fontaine","state":"FL","creditor":"Crestview Bank","instance":2,"stage":"Approved","sentDate":23,"demandLetterDate":null,"paidDate":null,"email":"priya.fontaine@example.com","violationType":"FDCPA","originalDebt":1460,"debtWaived":null,"referralFee":null,"notes":"","stageDate":16,"stageHistory":[{"stage":"Sent to Partner","date":23},{"stage":"Approved","date":16}],"settlementSignedDate":null,"partnerFirm":"Harbor Law Group"},{"client_id":"DM100611","name":"Marcus Tavares","state":"CA","creditor":"Keystone Lending","instance":1,"stage":"Settlement Signed","sentDate":80,"demandLetterDate":59,"paidDate":null,"email":"marcus.tavares@example.com","violationType":"FDCPA","originalDebt":null,"debtWaived":null,"referralFee":null,"notes":"Follow up Friday","stageDate":19,"stageHistory":[{"stage":"Sent to Partner","date":80},{"stage":"Approved","date":74},{"stage":"Retainer Sent","date":71},{"stage":"Retainer Signed","date":65},{"stage":"Demand Letter Sent","date":59},{"stage":"Offer Received","date":51},{"stage":"Offer Sent to Client","date":44},{"stage":"Client Accepted","date":35},{"stage":"Settlement Sent","date":29},{"stage":"Settlement Signed","date":19}],"settlementSignedDate":19,"partnerFirm":"Harbor Law Group"},{"client_id":"DM100748","name":"Leona Haddad","state":"CA","creditor":"Keystone Lending","instance":1,"stage":"Paid","sentDate":91,"demandLetterDate":61,"paidDate":8,"email":"leona.haddad@example.com","violationType":"FDCPA","originalDebt":880,"debtWaived":880,"referralFee":2750,"notes":"Follow up Friday","stageDate":8,"stageHistory":[{"stage":"Sent to Partner","date":91},{"stage":"Approved","date":82},{"stage":"Retainer Sent","date":71},{"stage":"Retainer Signed","date":66},{"stage":"Demand Letter Sent","date":61},{"stage":"Offer Received","date":50},{"stage":"Offer Sent to Client","date":43},{"stage":"Client Accepted","date":33},{"stage":"Settlement Sent","date":25},{"stage":"Settlement Signed","date":19},{"stage":"Awaiting Payment","date":14},{"stage":"Paid","date":8}],"settlementSignedDate":19,"partnerFirm":"Harbor Law Group"},{"client_id":"DM100748","name":"Leona Haddad","state":"CA","creditor":"Keystone Lending","instance":2,"stage":"Paid","sentDate":91,"demandLetterDate":61,"paidDate":8,"email":"leona.haddad@example.com","violationType":"FDCPA","originalDebt":1190,"debtWaived":null,"referralFee":null,"notes":"","stageDate":8,"stageHistory":[{"stage":"Sent to Partner","date":91},{"stage":"Approved","date":82},{"stage":"Retainer Sent","date":71},{"stage":"Retainer Signed","date":66},{"stage":"Demand Letter Sent","date":61},{"stage":"Offer Received","date":50},{"stage":"Offer Sent to Client","date":43},{"stage":"Client Accepted","date":33},{"stage":"Settlement Sent","date":25},{"stage":"Settlement Signed","date":19},{"stage":"Awaiting Payment","date":14},{"stage":"Paid","date":8}],"settlementSignedDate":19,"partnerFirm":"Harbor Law Group"},{"client_id":"DM100748","name":"Leona Haddad","state":"CA","creditor":"Crestview Bank","instance":1,"stage":"Paid","sentDate":98,"demandLetterDate":70,"paidDate":30,"email":"leona.haddad@example.com","violationType":"FDCPA","originalDebt":6800,"debtWaived":6800,"referralFee":2400,"notes":"","stageDate":30,"stageHistory":[{"stage":"Sent to Partner","date":98},{"stage":"Approved","date":94},{"stage":"Retainer Sent","date":84},{"stage":"Retainer Signed","date":80},{"stage":"Demand Letter Sent","date":70},{"stage":"Offer Received","date":64},{"stage":"Offer Sent to Client","date":61},{"stage":"Client Accepted","date":53},{"stage":"Settlement Sent","date":50},{"stage":"Settlement Signed","date":46},{"stage":"Awaiting Payment","date":37},{"stage":"Paid","date":30}],"settlementSignedDate":46,"partnerFirm":"Harbor Law Group"},{"client_id":"DM100748","name":"Leona Haddad","state":"CA","creditor":"Crestview Bank","instance":2,"stage":"Paid","sentDate":98,"demandLetterDate":70,"paidDate":30,"email":"leona.haddad@example.com","violationType":"FDCPA","originalDebt":7110,"debtWaived":7110,"referralFee":null,"notes":"Client confirmed call log","stageDate":30,"stageHistory":[{"stage":"Sent to Partner","date":98},{"stage":"Approved","date":94},{"stage":"Retainer Sent","date":84},{"stage":"Retainer Signed","date":80},{"stage":"Demand Letter Sent","date":70},{"stage":"Offer Received","date":64},{"stage":"Offer Sent to Client","date":61},{"stage":"Client Accepted","date":53},{"stage":"Settlement Sent","date":50},{"stage":"Settlement Signed","date":46},{"stage":"Awaiting Payment","date":37},{"stage":"Paid","date":30}],"settlementSignedDate":46,"partnerFirm":"Harbor Law Group"},{"client_id":"DM100748","name":"Leona Haddad","state":null,"creditor":"First Pioneer","instance":1,"stage":"No Offer","sentDate":41,"demandLetterDate":14,"paidDate":null,"email":"leona.haddad@example.com","violationType":"FDCPA","originalDebt":6800,"debtWaived":null,"referralFee":null,"notes":"","stageDate":10,"stageHistory":[{"stage":"Sent to Partner","date":41},{"stage":"Approved","date":31},{"stage":"Retainer Sent","date":23},{"stage":"Retainer Signed","date":18},{"stage":"Demand Letter Sent","date":14},{"stage":"No Offer","date":10}],"settlementSignedDate":null,"partnerFirm":"Harbor Law Group"},{"client_id":"DM100748","name":"Leona Haddad","state":"CA","creditor":"First Pioneer","instance":2,"stage":"No Offer","sentDate":41,"demandLetterDate":14,"paidDate":null,"email":"leona.haddad@example.com","violationType":"FDCPA","originalDebt":null,"debtWaived":null,"referralFee":null,"notes":"Follow up Friday","stageDate":10,"stageHistory":[{"stage":"Sent to Partner","date":41},{"stage":"Approved","date":31},{"stage":"Retainer Sent","date":23},{"stage":"Retainer Signed","date":18},{"stage":"Demand Letter Sent","date":14},{"stage":"No Offer","date":10}],"settlementSignedDate":null,"partnerFirm":"Harbor Law Group"},{"client_id":"DM100885","name":"Dmitri Mercer","state":"CA","creditor":"Alder Financial","instance":1,"stage":"Demand Letter Sent","sentDate":42,"demandLetterDate":19,"paidDate":null,"email":"dmitri.mercer@example.com","violationType":"FDCPA","originalDebt":4100,"debtWaived":null,"referralFee":null,"notes":"Client confirmed call log","stageDate":19,"stageHistory":[{"stage":"Sent to Partner","date":42},{"stage":"Approved","date":37},{"stage":"Retainer Sent","date":31},{"stage":"Retainer Signed","date":27},{"stage":"Demand Letter Sent","date":19}],"settlementSignedDate":null,"partnerFirm":"Harbor Law Group"},{"client_id":"DM100885","name":"Dmitri Mercer","state":"CA","creditor":"Alder Financial","instance":2,"stage":"Demand Letter Sent","sentDate":42,"demandLetterDate":19,"paidDate":null,"email":"dmitri.mercer@example.com","violationType":"FDCPA","originalDebt":4410,"debtWaived":null,"referralFee":null,"notes":"Client confirmed call log","stageDate":19,"stageHistory":[{"stage":"Sent to Partner","date":42},{"stage":"Approved","date":37},{"stage":"Retainer Sent","date":31},{"stage":"Retainer Signed","date":27},{"stage":"Demand Letter Sent","date":19}],"settlementSignedDate":null,"partnerFirm":"Harbor Law Group"},{"client_id":"DM100885","name":"Dmitri Mercer","state":"CA","creditor":"Alder Financial","instance":3,"stage":"Demand Letter Sent","sentDate":42,"demandLetterDate":19,"paidDate":null,"email":"dmitri.mercer@example.com","violationType":"FDCPA","originalDebt":null,"debtWaived":null,"referralFee":null,"notes":"","stageDate":19,"stageHistory":[{"stage":"Sent to Partner","date":42},{"stage":"Approved","date":37},{"stage":"Retainer Sent","date":31},{"stage":"Retainer Signed","date":27},{"stage":"Demand Letter Sent","date":19}],"settlementSignedDate":null,"partnerFirm":"Harbor Law Group"},{"client_id":"DM100885","name":"Dmitri Mercer","state":"CA","creditor":"First Pioneer","instance":1,"stage":"Awaiting Payment","sentDate":74,"demandLetterDate":51,"paidDate":null,"email":"dmitri.mercer@example.com","violationType":"FDCPA","originalDebt":null,"debtWaived":null,"referralFee":2750,"notes":"Client confirmed call log","stageDate":12,"stageHistory":[{"stage":"Sent to Partner","date":74},{"stage":"Approved","date":64},{"stage":"Retainer Sent","date":60},{"stage":"Retainer Signed","date":57},{"stage":"Demand Letter Sent","date":51},{"stage":"Offer Received","date":48},{"stage":"Offer Sent to Client","date":37},{"stage":"Client Accepted","date":33},{"stage":"Settlement Sent","date":23},{"stage":"Settlement Signed","date":20},{"stage":"Awaiting Payment","date":12}],"settlementSignedDate":20,"partnerFirm":"Harbor Law Group"},{"client_id":"DM100885","name":"Dmitri Mercer","state":"CA","creditor":"First Pioneer","instance":2,"stage":"Awaiting Payment","sentDate":74,"demandLetterDate":51,"paidDate":null,"email":"dmitri.mercer@example.com","violationType":"FDCPA","originalDebt":null,"debtWaived":null,"referralFee":null,"notes":"","stageDate":12,"stageHistory":[{"stage":"Sent to Partner","date":74},{"stage":"Approved","date":64},{"stage":"Retainer Sent","date":60},{"stage":"Retainer Signed","date":57},{"stage":"Demand Letter Sent","date":51},{"stage":"Offer Received","date":48},{"stage":"Offer Sent to Client","date":37},{"stage":"Client Accepted","date":33},{"stage":"Settlement Sent","date":23},{"stage":"Settlement Signed","date":20},{"stage":"Awaiting Payment","date":12}],"settlementSignedDate":20,"partnerFirm":"Harbor Law Group"},{"client_id":"DM100885","name":"Dmitri Mercer","state":"CA","creditor":"First Pioneer","instance":3,"stage":"Awaiting Payment","sentDate":74,"demandLetterDate":51,"paidDate":null,"email":"dmitri.mercer@example.com","violationType":"FDCPA","originalDebt":1500,"debtWaived":null,"referralFee":null,"notes":"","stageDate":12,"stageHistory":[{"stage":"Sent to Partner","date":74},{"stage":"Approved","date":64},{"stage":"Retainer Sent","date":60},{"stage":"Retainer Signed","date":57},{"stage":"Demand Letter Sent","date":51},{"stage":"Offer Received","date":48},{"stage":"Offer Sent to Client","date":37},{"stage":"Client Accepted","date":33},{"stage":"Settlement Sent","date":23},{"stage":"Settlement Signed","date":20},{"stage":"Awaiting Payment","date":12}],"settlementSignedDate":20,"partnerFirm":"Harbor Law Group"},{"client_id":"DM101022","name":"Carmen Brandt","state":"PA","creditor":"Northline Bank","instance":1,"stage":"Sent to Partner","sentDate":4,"demandLetterDate":null,"paidDate":null,"email":"carmen.brandt@example.com","violationType":"FDCPA","originalDebt":5200,"debtWaived":null,"referralFee":null,"notes":"Follow up Friday","stageDate":4,"stageHistory":[{"stage":"Sent to Partner","date":4}],"settlementSignedDate":null,"partnerFirm":"Harbor Law Group"},{"client_id":"DM101022","name":"Carmen Brandt","state":"PA","creditor":"Alder Financial","instance":1,"stage":"Offer Sent to Client","sentDate":51,"demandLetterDate":15,"paidDate":null,"email":"carmen.brandt@example.com","violationType":"FDCPA","originalDebt":null,"debtWaived":null,"referralFee":null,"notes":"","stageDate":2,"stageHistory":[{"stage":"Sent to Partner","date":51},{"stage":"Approved","date":42},{"stage":"Retainer Sent","date":33},{"stage":"Retainer Signed","date":26},{"stage":"Demand Letter Sent","date":15},{"stage":"Offer Received","date":8},{"stage":"Offer Sent to Client","date":2}],"settlementSignedDate":null,"partnerFirm":"Harbor Law Group"},{"client_id":"DM101022","name":"Carmen Brandt","state":"PA","creditor":"Alder Financial","instance":2,"stage":"Offer Sent to Client","sentDate":51,"demandLetterDate":15,"paidDate":null,"email":"carmen.brandt@example.com","violationType":"FDCPA","originalDebt":2200,"debtWaived":null,"referralFee":null,"notes":"","stageDate":2,"stageHistory":[{"stage":"Sent to Partner","date":51},{"stage":"Approved","date":42},{"stage":"Retainer Sent","date":33},{"stage":"Retainer Signed","date":26},{"stage":"Demand Letter Sent","date":15},{"stage":"Offer Received","date":8},{"stage":"Offer Sent to Client","date":2}],"settlementSignedDate":null,"partnerFirm":"Harbor Law Group"},{"client_id":"DM101022","name":"Carmen Brandt","state":"PA","creditor":"Crestview Bank","instance":1,"stage":"Retainer Sent","sentDate":14,"demandLetterDate":null,"paidDate":null,"email":"carmen.brandt@example.com","violationType":"FDCPA","originalDebt":880,"debtWaived":null,"referralFee":null,"notes":"Follow up Friday","stageDate":6,"stageHistory":[{"stage":"Sent to Partner","date":14},{"stage":"Approved","date":11},{"stage":"Retainer Sent","date":6}],"settlementSignedDate":null,"partnerFirm":"Harbor Law Group"},{"client_id":"DM101022","name":"Carmen Brandt","state":"PA","creditor":"Crestview Bank","instance":2,"stage":"Retainer Sent","sentDate":14,"demandLetterDate":null,"paidDate":null,"email":"carmen.brandt@example.com","violationType":"FDCPA","originalDebt":1190,"debtWaived":null,"referralFee":null,"notes":"","stageDate":6,"stageHistory":[{"stage":"Sent to Partner","date":14},{"stage":"Approved","date":11},{"stage":"Retainer Sent","date":6}],"settlementSignedDate":null,"partnerFirm":"Harbor Law Group"},{"client_id":"DM101159","name":"Owen Novak","state":"CA","creditor":"Northline Bank","instance":1,"stage":"Awaiting Payment","sentDate":72,"demandLetterDate":47,"paidDate":null,"email":"owen.novak@example.com","violationType":"FDCPA","originalDebt":880,"debtWaived":null,"referralFee":1500,"notes":"","stageDate":6,"stageHistory":[{"stage":"Sent to Partner","date":72},{"stage":"Approved","date":65},{"stage":"Retainer Sent","date":60},{"stage":"Retainer Signed","date":57},{"stage":"Demand Letter Sent","date":47},{"stage":"Offer Received","date":40},{"stage":"Offer Sent to Client","date":33},{"stage":"Client Accepted","date":22},{"stage":"Settlement Sent","date":14},{"stage":"Settlement Signed","date":11},{"stage":"Awaiting Payment","date":6}],"settlementSignedDate":11,"partnerFirm":"Harbor Law Group"},{"client_id":"DM101159","name":"Owen Novak","state":"CA","creditor":"First Pioneer","instance":1,"stage":"Client Accepted","sentDate":63,"demandLetterDate":30,"paidDate":null,"email":"owen.novak@example.com","violationType":"FDCPA","originalDebt":640,"debtWaived":null,"referralFee":2000,"notes":"","stageDate":1,"stageHistory":[{"stage":"Sent to Partner","date":63},{"stage":"Approved","date":54},{"stage":"Retainer Sent","date":46},{"stage":"Retainer Signed","date":39},{"stage":"Demand Letter Sent","date":30},{"stage":"Offer Received","date":22},{"stage":"Offer Sent to Client","date":11},{"stage":"Client Accepted","date":1}],"settlementSignedDate":null,"partnerFirm":"Harbor Law Group"},{"client_id":"DM101296","name":"Yusuf Lombardi","state":"PA","creditor":"Crestview Bank","instance":1,"stage":"Paid","sentDate":91,"demandLetterDate":64,"paidDate":21,"email":"yusuf.lombardi@example.com","violationType":"FDCPA","originalDebt":5200,"debtWaived":5200,"referralFee":3500,"notes":"","stageDate":21,"stageHistory":[{"stage":"Sent to Partner","date":91},{"stage":"Approved","date":85},{"stage":"Retainer Sent","date":77},{"stage":"Retainer Signed","date":70},{"stage":"Demand Letter Sent","date":64},{"stage":"Offer Received","date":55},{"stage":"Offer Sent to Client","date":49},{"stage":"Client Accepted","date":44},{"stage":"Settlement Sent","date":41},{"stage":"Settlement Signed","date":34},{"stage":"Awaiting Payment","date":26},{"stage":"Paid","date":21}],"settlementSignedDate":34,"partnerFirm":"Harbor Law Group"},{"client_id":"DM101296","name":"Yusuf Lombardi","state":"PA","creditor":"Crestview Bank","instance":2,"stage":"Paid","sentDate":91,"demandLetterDate":64,"paidDate":21,"email":"yusuf.lombardi@example.com","violationType":"FDCPA","originalDebt":5510,"debtWaived":5510,"referralFee":null,"notes":"Client confirmed call log","stageDate":21,"stageHistory":[{"stage":"Sent to Partner","date":91},{"stage":"Approved","date":85},{"stage":"Retainer Sent","date":77},{"stage":"Retainer Signed","date":70},{"stage":"Demand Letter Sent","date":64},{"stage":"Offer Received","date":55},{"stage":"Offer Sent to Client","date":49},{"stage":"Client Accepted","date":44},{"stage":"Settlement Sent","date":41},{"stage":"Settlement Signed","date":34},{"stage":"Awaiting Payment","date":26},{"stage":"Paid","date":21}],"settlementSignedDate":34,"partnerFirm":"Harbor Law Group"},{"client_id":"DM101433","name":"Hannah Ashworth","state":"MI","creditor":"Crestview Bank","instance":1,"stage":"Declined","sentDate":8,"demandLetterDate":null,"paidDate":null,"email":"hannah.ashworth@example.com","violationType":"FDCPA","originalDebt":2760,"debtWaived":null,"referralFee":null,"notes":"","stageDate":2,"stageHistory":[{"stage":"Sent to Partner","date":8},{"stage":"Approved","date":5},{"stage":"Declined","date":2}],"settlementSignedDate":null,"partnerFirm":"Harbor Law Group"},{"client_id":"DM101570","name":"Rafael Kessler","state":"CA","creditor":"First Pioneer","instance":1,"stage":"Offer Sent to Client","sentDate":69,"demandLetterDate":41,"paidDate":null,"email":"rafael.kessler@example.com","violationType":"FDCPA","originalDebt":880,"debtWaived":null,"referralFee":null,"notes":"","stageDate":19,"stageHistory":[{"stage":"Sent to Partner","date":69},{"stage":"Approved","date":61},{"stage":"Retainer Sent","date":53},{"stage":"Retainer Signed","date":44},{"stage":"Demand Letter Sent","date":41},{"stage":"Offer Received","date":30},{"stage":"Offer Sent to Client","date":19}],"settlementSignedDate":null,"partnerFirm":"Harbor Law Group"},{"client_id":"DM101570","name":"Rafael Kessler","state":"CA","creditor":"First Pioneer","instance":2,"stage":"Offer Sent to Client","sentDate":69,"demandLetterDate":41,"paidDate":null,"email":"rafael.kessler@example.com","violationType":"FDCPA","originalDebt":1190,"debtWaived":null,"referralFee":null,"notes":"Client confirmed call log","stageDate":19,"stageHistory":[{"stage":"Sent to Partner","date":69},{"stage":"Approved","date":61},{"stage":"Retainer Sent","date":53},{"stage":"Retainer Signed","date":44},{"stage":"Demand Letter Sent","date":41},{"stage":"Offer Received","date":30},{"stage":"Offer Sent to Client","date":19}],"settlementSignedDate":null,"partnerFirm":"Harbor Law Group"},{"client_id":"DM101570","name":"Rafael Kessler","state":"CA","creditor":"Union Federal","instance":1,"stage":"Settlement Sent","sentDate":94,"demandLetterDate":63,"paidDate":null,"email":"rafael.kessler@example.com","violationType":"FCRA","originalDebt":2300,"debtWaived":null,"referralFee":2000,"notes":"","stageDate":33,"stageHistory":[{"stage":"Sent to Partner","date":94},{"stage":"Approved","date":87},{"stage":"Retainer Sent","date":76},{"stage":"Retainer Signed","date":72},{"stage":"Demand Letter Sent","date":63},{"stage":"Offer Received","date":55},{"stage":"Offer Sent to Client","date":47},{"stage":"Client Accepted","date":36},{"stage":"Settlement Sent","date":33}],"settlementSignedDate":null,"partnerFirm":"Harbor Law Group"},{"client_id":"DM101707","name":"Ingrid Whitfield","state":"MI","creditor":"Brightway","instance":1,"stage":"Awaiting Payment","sentDate":85,"demandLetterDate":52,"paidDate":null,"email":"ingrid.whitfield@example.com","violationType":"FDCPA","originalDebt":1890,"debtWaived":null,"referralFee":3000,"notes":"Client confirmed call log","stageDate":1,"stageHistory":[{"stage":"Sent to Partner","date":85},{"stage":"Approved","date":79},{"stage":"Retainer Sent","date":74},{"stage":"Retainer Signed","date":63},{"stage":"Demand Letter Sent","date":52},{"stage":"Offer Received","date":41},{"stage":"Offer Sent to Client","date":31},{"stage":"Client Accepted","date":25},{"stage":"Settlement Sent","date":19},{"stage":"Settlement Signed","date":9},{"stage":"Awaiting Payment","date":1}],"settlementSignedDate":9,"partnerFirm":"Harbor Law Group"},{"client_id":"DM101707","name":"Ingrid Whitfield","state":"MI","creditor":"Northline Bank","instance":1,"stage":"Demand Letter Sent","sentDate":34,"demandLetterDate":6,"paidDate":null,"email":"ingrid.whitfield@example.com","violationType":"FDCPA","originalDebt":3400,"debtWaived":null,"referralFee":null,"notes":"Follow up Friday","stageDate":6,"stageHistory":[{"stage":"Sent to Partner","date":34},{"stage":"Approved","date":31},{"stage":"Retainer Sent","date":24},{"stage":"Retainer Signed","date":15},{"stage":"Demand Letter Sent","date":6}],"settlementSignedDate":null,"partnerFirm":"Harbor Law Group"},{"client_id":"DM101707","name":"Ingrid Whitfield","state":"MI","creditor":"Northline Bank","instance":2,"stage":"Demand Letter Sent","sentDate":34,"demandLetterDate":6,"paidDate":null,"email":"ingrid.whitfield@example.com","violationType":"FDCPA","originalDebt":null,"debtWaived":null,"referralFee":null,"notes":"","stageDate":6,"stageHistory":[{"stage":"Sent to Partner","date":34},{"stage":"Approved","date":31},{"stage":"Retainer Sent","date":24},{"stage":"Retainer Signed","date":15},{"stage":"Demand Letter Sent","date":6}],"settlementSignedDate":null,"partnerFirm":"Harbor Law Group"},{"client_id":"DM101844","name":"Theo Imani","state":"TX","creditor":"Northline Bank","instance":1,"stage":"Demand Letter Sent","sentDate":48,"demandLetterDate":24,"paidDate":null,"email":"theo.imani@example.com","violationType":"FDCPA","originalDebt":1420,"debtWaived":null,"referralFee":null,"notes":"","stageDate":24,"stageHistory":[{"stage":"Sent to Partner","date":48},{"stage":"Approved","date":43},{"stage":"Retainer Sent","date":37},{"stage":"Retainer Signed","date":28},{"stage":"Demand Letter Sent","date":24}],"settlementSignedDate":null,"partnerFirm":"Harbor Law Group"},{"client_id":"DM101844","name":"Theo Imani","state":"TX","creditor":"Northline Bank","instance":2,"stage":"Demand Letter Sent","sentDate":48,"demandLetterDate":24,"paidDate":null,"email":"theo.imani@example.com","violationType":"FDCPA","originalDebt":1730,"debtWaived":null,"referralFee":null,"notes":"","stageDate":24,"stageHistory":[{"stage":"Sent to Partner","date":48},{"stage":"Approved","date":43},{"stage":"Retainer Sent","date":37},{"stage":"Retainer Signed","date":28},{"stage":"Demand Letter Sent","date":24}],"settlementSignedDate":null,"partnerFirm":"Harbor Law Group"},{"client_id":"DM101844","name":"Theo Imani","state":"TX","creditor":"First Pioneer","instance":1,"stage":"Paid","sentDate":121,"demandLetterDate":92,"paidDate":36,"email":"theo.imani@example.com","violationType":"FDCPA","originalDebt":6800,"debtWaived":6800,"referralFee":3500,"notes":"Client confirmed call log","stageDate":36,"stageHistory":[{"stage":"Sent to Partner","date":121},{"stage":"Approved","date":115},{"stage":"Retainer Sent","date":112},{"stage":"Retainer Signed","date":102},{"stage":"Demand Letter Sent","date":92},{"stage":"Offer Received","date":87},{"stage":"Offer Sent to Client","date":78},{"stage":"Client Accepted","date":68},{"stage":"Settlement Sent","date":57},{"stage":"Settlement Signed","date":49},{"stage":"Awaiting Payment","date":42},{"stage":"Paid","date":36}],"settlementSignedDate":49,"partnerFirm":"Harbor Law Group"},{"client_id":"DM101844","name":"Theo Imani","state":"TX","creditor":"First Pioneer","instance":2,"stage":"Paid","sentDate":121,"demandLetterDate":92,"paidDate":36,"email":"theo.imani@example.com","violationType":"FDCPA","originalDebt":7110,"debtWaived":null,"referralFee":null,"notes":"Waiting on signed retainer","stageDate":36,"stageHistory":[{"stage":"Sent to Partner","date":121},{"stage":"Approved","date":115},{"stage":"Retainer Sent","date":112},{"stage":"Retainer Signed","date":102},{"stage":"Demand Letter Sent","date":92},{"stage":"Offer Received","date":87},{"stage":"Offer Sent to Client","date":78},{"stage":"Client Accepted","date":68},{"stage":"Settlement Sent","date":57},{"stage":"Settlement Signed","date":49},{"stage":"Awaiting Payment","date":42},{"stage":"Paid","date":36}],"settlementSignedDate":49,"partnerFirm":"Harbor Law Group"},{"client_id":"DM101981","name":"Simone Fairbanks","state":"CA","creditor":"Harlan Bank","instance":1,"stage":"Demand Letter Sent","sentDate":40,"demandLetterDate":12,"paidDate":null,"email":"simone.fairbanks@example.com","violationType":"FDCPA","originalDebt":4100,"debtWaived":null,"referralFee":null,"notes":"Follow up Friday","stageDate":12,"stageHistory":[{"stage":"Sent to Partner","date":40},{"stage":"Approved","date":37},{"stage":"Retainer Sent","date":29},{"stage":"Retainer Signed","date":20},{"stage":"Demand Letter Sent","date":12}],"settlementSignedDate":null,"partnerFirm":"Harbor Law Group"},{"client_id":"DM101981","name":"Simone Fairbanks","state":"CA","creditor":"Crestview Bank","instance":1,"stage":"Awaiting Payment","sentDate":103,"demandLetterDate":60,"paidDate":null,"email":"simone.fairbanks@example.com","violationType":"FDCPA","originalDebt":2760,"debtWaived":null,"referralFee":2400,"notes":"Follow up Friday","stageDate":19,"stageHistory":[{"stage":"Sent to Partner","date":103},{"stage":"Approved","date":92},{"stage":"Retainer Sent","date":81},{"stage":"Retainer Signed","date":71},{"stage":"Demand Letter Sent","date":60},{"stage":"Offer Received","date":51},{"stage":"Offer Sent to Client","date":40},{"stage":"Client Accepted","date":36},{"stage":"Settlement Sent","date":29},{"stage":"Settlement Signed","date":23},{"stage":"Awaiting Payment","date":19}],"settlementSignedDate":23,"partnerFirm":"Harbor Law Group"},{"client_id":"DM101981","name":"Simone Fairbanks","state":"CA","creditor":"Union Federal","instance":1,"stage":"Settlement Sent","sentDate":56,"demandLetterDate":28,"paidDate":null,"email":"simone.fairbanks@example.com","violationType":"FDCPA","originalDebt":6800,"debtWaived":null,"referralFee":null,"notes":"Follow up Friday","stageDate":2,"stageHistory":[{"stage":"Sent to Partner","date":56},{"stage":"Approved","date":52},{"stage":"Retainer Sent","date":41},{"stage":"Retainer Signed","date":35},{"stage":"Demand Letter Sent","date":28},{"stage":"Offer Received","date":21},{"stage":"Offer Sent to Client","date":11},{"stage":"Client Accepted","date":6},{"stage":"Settlement Sent","date":2}],"settlementSignedDate":null,"partnerFirm":"Harbor Law Group"},{"client_id":"DM101981","name":"Simone Fairbanks","state":"CA","creditor":"Union Federal","instance":2,"stage":"Settlement Sent","sentDate":56,"demandLetterDate":28,"paidDate":null,"email":"simone.fairbanks@example.com","violationType":"FDCPA","originalDebt":7110,"debtWaived":null,"referralFee":null,"notes":"Waiting on signed retainer","stageDate":2,"stageHistory":[{"stage":"Sent to Partner","date":56},{"stage":"Approved","date":52},{"stage":"Retainer Sent","date":41},{"stage":"Retainer Signed","date":35},{"stage":"Demand Letter Sent","date":28},{"stage":"Offer Received","date":21},{"stage":"Offer Sent to Client","date":11},{"stage":"Client Accepted","date":6},{"stage":"Settlement Sent","date":2}],"settlementSignedDate":null,"partnerFirm":"Harbor Law Group"},{"client_id":"DM102118","name":"Andre Hollis","state":"CA","creditor":"Northline Bank","instance":1,"stage":"Offer Received","sentDate":41,"demandLetterDate":23,"paidDate":null,"email":"andre.hollis@example.com","violationType":"FDCPA","originalDebt":1150,"debtWaived":null,"referralFee":null,"notes":"","stageDate":12,"stageHistory":[{"stage":"Sent to Partner","date":41},{"stage":"Approved","date":38},{"stage":"Retainer Sent","date":34},{"stage":"Retainer Signed","date":30},{"stage":"Demand Letter Sent","date":23},{"stage":"Offer Received","date":12}],"settlementSignedDate":null,"partnerFirm":"Harbor Law Group"},{"client_id":"DM102118","name":"Andre Hollis","state":"CA","creditor":"Northline Bank","instance":2,"stage":"Offer Received","sentDate":41,"demandLetterDate":23,"paidDate":null,"email":"andre.hollis@example.com","violationType":"FDCPA","originalDebt":1460,"debtWaived":null,"referralFee":null,"notes":"Waiting on signed retainer","stageDate":12,"stageHistory":[{"stage":"Sent to Partner","date":41},{"stage":"Approved","date":38},{"stage":"Retainer Sent","date":34},{"stage":"Retainer Signed","date":30},{"stage":"Demand Letter Sent","date":23},{"stage":"Offer Received","date":12}],"settlementSignedDate":null,"partnerFirm":"Harbor Law Group"},{"client_id":"DM102118","name":"Andre Hollis","state":"CA","creditor":"Northline Bank","instance":3,"stage":"Offer Received","sentDate":41,"demandLetterDate":23,"paidDate":null,"email":"andre.hollis@example.com","violationType":"FDCPA","originalDebt":null,"debtWaived":null,"referralFee":null,"notes":"Waiting on signed retainer","stageDate":12,"stageHistory":[{"stage":"Sent to Partner","date":41},{"stage":"Approved","date":38},{"stage":"Retainer Sent","date":34},{"stage":"Retainer Signed","date":30},{"stage":"Demand Letter Sent","date":23},{"stage":"Offer Received","date":12}],"settlementSignedDate":null,"partnerFirm":"Harbor Law Group"},{"client_id":"DM102118","name":"Andre Hollis","state":"CA","creditor":"Crestview Bank","instance":1,"stage":"Paid","sentDate":100,"demandLetterDate":61,"paidDate":13,"email":"andre.hollis@example.com","violationType":"FDCPA","originalDebt":2760,"debtWaived":2760,"referralFee":1800,"notes":"Waiting on signed retainer","stageDate":13,"stageHistory":[{"stage":"Sent to Partner","date":100},{"stage":"Approved","date":89},{"stage":"Retainer Sent","date":78},{"stage":"Retainer Signed","date":71},{"stage":"Demand Letter Sent","date":61},{"stage":"Offer Received","date":58},{"stage":"Offer Sent to Client","date":50},{"stage":"Client Accepted","date":41},{"stage":"Settlement Sent","date":30},{"stage":"Settlement Signed","date":27},{"stage":"Awaiting Payment","date":20},{"stage":"Paid","date":13}],"settlementSignedDate":27,"partnerFirm":"Harbor Law Group"},{"client_id":"DM102255","name":"Mei Zielinski","state":"NC","creditor":"Union Federal","instance":1,"stage":"Sent to Partner","sentDate":1,"demandLetterDate":null,"paidDate":null,"email":"mei.zielinski@example.com","violationType":"FDCPA","originalDebt":6800,"debtWaived":null,"referralFee":null,"notes":"","stageDate":1,"stageHistory":[{"stage":"Sent to Partner","date":1}],"settlementSignedDate":null,"partnerFirm":"Harbor Law Group"},{"client_id":"DM102255","name":"Mei Zielinski","state":"NC","creditor":"First Pioneer","instance":1,"stage":"Paid","sentDate":78,"demandLetterDate":54,"paidDate":17,"email":"mei.zielinski@example.com","violationType":"FDCPA","originalDebt":2300,"debtWaived":2300,"referralFee":2750,"notes":"Waiting on signed retainer","stageDate":17,"stageHistory":[{"stage":"Sent to Partner","date":78},{"stage":"Approved","date":72},{"stage":"Retainer Sent","date":68},{"stage":"Retainer Signed","date":61},{"stage":"Demand Letter Sent","date":54},{"stage":"Offer Received","date":51},{"stage":"Offer Sent to Client","date":47},{"stage":"Client Accepted","date":42},{"stage":"Settlement Sent","date":36},{"stage":"Settlement Signed","date":29},{"stage":"Awaiting Payment","date":24},{"stage":"Paid","date":17}],"settlementSignedDate":29,"partnerFirm":"Harbor Law Group"},{"client_id":"DM102255","name":"Mei Zielinski","state":"NC","creditor":"Northline Bank","instance":1,"stage":"Awaiting Payment","sentDate":80,"demandLetterDate":46,"paidDate":null,"email":"mei.zielinski@example.com","violationType":"TCPA","originalDebt":1420,"debtWaived":null,"referralFee":null,"notes":"Client confirmed call log","stageDate":2,"stageHistory":[{"stage":"Sent to Partner","date":80},{"stage":"Approved","date":74},{"stage":"Retainer Sent","date":64},{"stage":"Retainer Signed","date":55},{"stage":"Demand Letter Sent","date":46},{"stage":"Offer Received","date":41},{"stage":"Offer Sent to Client","date":32},{"stage":"Client Accepted","date":22},{"stage":"Settlement Sent","date":12},{"stage":"Settlement Signed","date":5},{"stage":"Awaiting Payment","date":2}],"settlementSignedDate":5,"partnerFirm":"Harbor Law Group"},{"client_id":"DM102392","name":"Callum Galloway","state":"CA","creditor":"Northline Bank","instance":1,"stage":"Approved","sentDate":16,"demandLetterDate":null,"paidDate":null,"email":"callum.galloway@example.com","violationType":"FCRA","originalDebt":6800,"debtWaived":null,"referralFee":null,"notes":"Client confirmed call log","stageDate":9,"stageHistory":[{"stage":"Sent to Partner","date":16},{"stage":"Approved","date":9}],"settlementSignedDate":null,"partnerFirm":"Harbor Law Group"},{"client_id":"DM102392","name":"Callum Galloway","state":"CA","creditor":"Northline Bank","instance":2,"stage":"Approved","sentDate":16,"demandLetterDate":null,"paidDate":null,"email":"callum.galloway@example.com","violationType":"FDCPA","originalDebt":7110,"debtWaived":null,"referralFee":null,"notes":"","stageDate":9,"stageHistory":[{"stage":"Sent to Partner","date":16},{"stage":"Approved","date":9}],"settlementSignedDate":null,"partnerFirm":"Harbor Law Group"},{"client_id":"DM102529","name":"Rosa Renaud","state":"PA","creditor":"Crestview Bank","instance":1,"stage":"Demand Letter Sent","sentDate":41,"demandLetterDate":19,"paidDate":null,"email":"rosa.renaud@example.com","violationType":"FDCPA","originalDebt":6800,"debtWaived":null,"referralFee":null,"notes":"Follow up Friday","stageDate":19,"stageHistory":[{"stage":"Sent to Partner","date":41},{"stage":"Approved","date":34},{"stage":"Retainer Sent","date":28},{"stage":"Retainer Signed","date":23},{"stage":"Demand Letter Sent","date":19}],"settlementSignedDate":null,"partnerFirm":"Harbor Law Group"},{"client_id":"DM102529","name":"Rosa Renaud","state":"PA","creditor":"Northline Bank","instance":1,"stage":"Retainer Sent","sentDate":41,"demandLetterDate":null,"paidDate":null,"email":"rosa.renaud@example.com","violationType":"FDCPA","originalDebt":3400,"debtWaived":null,"referralFee":null,"notes":"Follow up Friday","stageDate":19,"stageHistory":[{"stage":"Sent to Partner","date":41},{"stage":"Approved","date":30},{"stage":"Retainer Sent","date":19}],"settlementSignedDate":null,"partnerFirm":"Harbor Law Group"},{"client_id":"DM102529","name":"Rosa Renaud","state":"PA","creditor":"Northline Bank","instance":2,"stage":"Retainer Sent","sentDate":41,"demandLetterDate":null,"paidDate":null,"email":"rosa.renaud@example.com","violationType":"FDCPA","originalDebt":3710,"debtWaived":null,"referralFee":null,"notes":"Waiting on signed retainer","stageDate":19,"stageHistory":[{"stage":"Sent to Partner","date":41},{"stage":"Approved","date":30},{"stage":"Retainer Sent","date":19}],"settlementSignedDate":null,"partnerFirm":"Harbor Law Group"},{"client_id":"DM102666","name":"Jerome Dunmore","state":"PA","creditor":"Crestview Bank","instance":1,"stage":"No Offer","sentDate":43,"demandLetterDate":25,"paidDate":null,"email":"jerome.dunmore@example.com","violationType":"TCPA","originalDebt":3400,"debtWaived":null,"referralFee":null,"notes":"","stageDate":10,"stageHistory":[{"stage":"Sent to Partner","date":43},{"stage":"Approved","date":38},{"stage":"Retainer Sent","date":33},{"stage":"Retainer Signed","date":28},{"stage":"Demand Letter Sent","date":25},{"stage":"Offer Received","date":15},{"stage":"No Offer","date":10}],"settlementSignedDate":null,"partnerFirm":"Harbor Law Group"},{"client_id":"DM102803","name":"Anika Greer","state":"PA","creditor":"Keystone Lending","instance":1,"stage":"Settlement Signed","sentDate":82,"demandLetterDate":47,"paidDate":null,"email":"anika.greer@example.com","violationType":"FDCPA","originalDebt":880,"debtWaived":null,"referralFee":3000,"notes":"","stageDate":12,"stageHistory":[{"stage":"Sent to Partner","date":82},{"stage":"Approved","date":73},{"stage":"Retainer Sent","date":63},{"stage":"Retainer Signed","date":54},{"stage":"Demand Letter Sent","date":47},{"stage":"Offer Received","date":42},{"stage":"Offer Sent to Client","date":36},{"stage":"Client Accepted","date":27},{"stage":"Settlement Sent","date":17},{"stage":"Settlement Signed","date":12}],"settlementSignedDate":12,"partnerFirm":"Harbor Law Group"},{"client_id":"DM102940","name":"Victor Quimby","state":"TX","creditor":"First Pioneer","instance":1,"stage":"Sent to Partner","sentDate":2,"demandLetterDate":null,"paidDate":null,"email":"victor.quimby@example.com","violationType":"FDCPA","originalDebt":6800,"debtWaived":null,"referralFee":null,"notes":"Follow up Friday","stageDate":2,"stageHistory":[{"stage":"Sent to Partner","date":2}],"settlementSignedDate":null,"partnerFirm":"Harbor Law Group"},{"client_id":"DM102940","name":"Victor Quimby","state":null,"creditor":"Northline Bank","instance":1,"stage":"No Offer","sentDate":43,"demandLetterDate":20,"paidDate":null,"email":"victor.quimby@example.com","violationType":"FDCPA","originalDebt":null,"debtWaived":null,"referralFee":null,"notes":"","stageDate":11,"stageHistory":[{"stage":"Sent to Partner","date":43},{"stage":"Approved","date":40},{"stage":"Retainer Sent","date":36},{"stage":"Retainer Signed","date":31},{"stage":"Demand Letter Sent","date":20},{"stage":"Offer Received","date":14},{"stage":"No Offer","date":11}],"settlementSignedDate":null,"partnerFirm":"Harbor Law Group"},{"client_id":"DM102940","name":"Victor Quimby","state":"TX","creditor":"Northline Bank","instance":2,"stage":"No Offer","sentDate":43,"demandLetterDate":20,"paidDate":null,"email":"victor.quimby@example.com","violationType":"FDCPA","originalDebt":4410,"debtWaived":null,"referralFee":null,"notes":"","stageDate":11,"stageHistory":[{"stage":"Sent to Partner","date":43},{"stage":"Approved","date":40},{"stage":"Retainer Sent","date":36},{"stage":"Retainer Signed","date":31},{"stage":"Demand Letter Sent","date":20},{"stage":"Offer Received","date":14},{"stage":"No Offer","date":11}],"settlementSignedDate":null,"partnerFirm":"Harbor Law Group"},{"client_id":"DM103077","name":"Paloma Pruitt","state":"PA","creditor":"Crestview Bank","instance":1,"stage":"Declined","sentDate":33,"demandLetterDate":null,"paidDate":null,"email":"paloma.pruitt@example.com","violationType":"FDCPA","originalDebt":null,"debtWaived":null,"referralFee":null,"notes":"Client confirmed call log","stageDate":30,"stageHistory":[{"stage":"Sent to Partner","date":33},{"stage":"Declined","date":30}],"settlementSignedDate":null,"partnerFirm":"Harbor Law Group"},{"client_id":"DM103077","name":"Paloma Pruitt","state":"PA","creditor":"Alder Financial","instance":1,"stage":"Settlement Sent","sentDate":46,"demandLetterDate":21,"paidDate":null,"email":"paloma.pruitt@example.com","violationType":"FDCPA","originalDebt":null,"debtWaived":null,"referralFee":2750,"notes":"Waiting on signed retainer","stageDate":2,"stageHistory":[{"stage":"Sent to Partner","date":46},{"stage":"Approved","date":38},{"stage":"Retainer Sent","date":27},{"stage":"Retainer Signed","date":24},{"stage":"Demand Letter Sent","date":21},{"stage":"Offer Received","date":18},{"stage":"Offer Sent to Client","date":14},{"stage":"Client Accepted","date":10},{"stage":"Settlement Sent","date":2}],"settlementSignedDate":null,"partnerFirm":"Harbor Law Group"},{"client_id":"DM103077","name":"Paloma Pruitt","state":"PA","creditor":"Keystone Lending","instance":1,"stage":"Approved","sentDate":9,"demandLetterDate":null,"paidDate":null,"email":"paloma.pruitt@example.com","violationType":"TCPA","originalDebt":2760,"debtWaived":null,"referralFee":null,"notes":"Client confirmed call log","stageDate":1,"stageHistory":[{"stage":"Sent to Partner","date":9},{"stage":"Approved","date":1}],"settlementSignedDate":null,"partnerFirm":"Harbor Law Group"},{"client_id":"DM103214","name":"Gideon Corrigan","state":"NC","creditor":"Keystone Lending","instance":1,"stage":"Retainer Sent","sentDate":20,"demandLetterDate":null,"paidDate":null,"email":"gideon.corrigan@example.com","violationType":"FDCPA","originalDebt":2300,"debtWaived":null,"referralFee":null,"notes":"Client confirmed call log","stageDate":4,"stageHistory":[{"stage":"Sent to Partner","date":20},{"stage":"Approved","date":14},{"stage":"Retainer Sent","date":4}],"settlementSignedDate":null,"partnerFirm":"Harbor Law Group"},{"client_id":"DM103214","name":"Gideon Corrigan","state":"NC","creditor":"Keystone Lending","instance":2,"stage":"Retainer Sent","sentDate":20,"demandLetterDate":null,"paidDate":null,"email":"gideon.corrigan@example.com","violationType":"FDCPA","originalDebt":2610,"debtWaived":null,"referralFee":null,"notes":"Client confirmed call log","stageDate":4,"stageHistory":[{"stage":"Sent to Partner","date":20},{"stage":"Approved","date":14},{"stage":"Retainer Sent","date":4}],"settlementSignedDate":null,"partnerFirm":"Harbor Law Group"},{"client_id":"DM103351","name":"Farah Bellamy","state":"PA","creditor":"Crestview Bank","instance":1,"stage":"Approved","sentDate":20,"demandLetterDate":null,"paidDate":null,"email":"farah.bellamy@example.com","violationType":"FDCPA","originalDebt":null,"debtWaived":null,"referralFee":null,"notes":"Client confirmed call log","stageDate":12,"stageHistory":[{"stage":"Sent to Partner","date":20},{"stage":"Approved","date":12}],"settlementSignedDate":null,"partnerFirm":"Harbor Law Group"},{"client_id":"DM103351","name":"Farah Bellamy","state":"PA","creditor":"Crestview Bank","instance":2,"stage":"Approved","sentDate":20,"demandLetterDate":null,"paidDate":null,"email":"farah.bellamy@example.com","violationType":"FDCPA","originalDebt":7110,"debtWaived":null,"referralFee":null,"notes":"","stageDate":12,"stageHistory":[{"stage":"Sent to Partner","date":20},{"stage":"Approved","date":12}],"settlementSignedDate":null,"partnerFirm":"Harbor Law Group"},{"client_id":"DM103351","name":"Farah Bellamy","state":"PA","creditor":"Crestview Bank","instance":3,"stage":"Approved","sentDate":20,"demandLetterDate":null,"paidDate":null,"email":"farah.bellamy@example.com","violationType":"FDCPA","originalDebt":7420,"debtWaived":null,"referralFee":null,"notes":"Follow up Friday","stageDate":12,"stageHistory":[{"stage":"Sent to Partner","date":20},{"stage":"Approved","date":12}],"settlementSignedDate":null,"partnerFirm":"Harbor Law Group"},{"client_id":"DM103488","name":"Lucia Sorensen","state":"CA","creditor":"Northline Bank","instance":1,"stage":"Client Accepted","sentDate":65,"demandLetterDate":37,"paidDate":null,"email":"lucia.sorensen@example.com","violationType":"FDCPA","originalDebt":640,"debtWaived":null,"referralFee":1800,"notes":"","stageDate":16,"stageHistory":[{"stage":"Sent to Partner","date":65},{"stage":"Approved","date":61},{"stage":"Retainer Sent","date":51},{"stage":"Retainer Signed","date":41},{"stage":"Demand Letter Sent","date":37},{"stage":"Offer Received","date":30},{"stage":"Offer Sent to Client","date":26},{"stage":"Client Accepted","date":16}],"settlementSignedDate":null,"partnerFirm":"Harbor Law Group"},{"client_id":"DM103488","name":"Lucia Sorensen","state":"CA","creditor":"Brightway","instance":1,"stage":"Offer Received","sentDate":53,"demandLetterDate":22,"paidDate":null,"email":"lucia.sorensen@example.com","violationType":"FDCPA","originalDebt":4100,"debtWaived":null,"referralFee":null,"notes":"Waiting on signed retainer","stageDate":19,"stageHistory":[{"stage":"Sent to Partner","date":53},{"stage":"Approved","date":42},{"stage":"Retainer Sent","date":33},{"stage":"Retainer Signed","date":30},{"stage":"Demand Letter Sent","date":22},{"stage":"Offer Received","date":19}],"settlementSignedDate":null,"partnerFirm":"Harbor Law Group"},{"client_id":"DM103488","name":"Lucia Sorensen","state":"CA","creditor":"Keystone Lending","instance":1,"stage":"Settlement Signed","sentDate":82,"demandLetterDate":55,"paidDate":null,"email":"lucia.sorensen@example.com","violationType":"FDCPA","originalDebt":2300,"debtWaived":null,"referralFee":1800,"notes":"","stageDate":16,"stageHistory":[{"stage":"Sent to Partner","date":82},{"stage":"Approved","date":76},{"stage":"Retainer Sent","date":67},{"stage":"Retainer Signed","date":63},{"stage":"Demand Letter Sent","date":55},{"stage":"Offer Received","date":52},{"stage":"Offer Sent to Client","date":43},{"stage":"Client Accepted","date":34},{"stage":"Settlement Sent","date":26},{"stage":"Settlement Signed","date":16}],"settlementSignedDate":16,"partnerFirm":"Harbor Law Group"},{"client_id":"DM103625","name":"Desmond Delgado","state":"CA","creditor":"Union Federal","instance":1,"stage":"Paid","sentDate":80,"demandLetterDate":55,"paidDate":3,"email":"desmond.delgado@example.com","violationType":"FDCPA","originalDebt":5200,"debtWaived":5200,"referralFee":2400,"notes":"","stageDate":3,"stageHistory":[{"stage":"Sent to Partner","date":80},{"stage":"Approved","date":70},{"stage":"Retainer Sent","date":65},{"stage":"Retainer Signed","date":60},{"stage":"Demand Letter Sent","date":55},{"stage":"Offer Received","date":48},{"stage":"Offer Sent to Client","date":45},{"stage":"Client Accepted","date":36},{"stage":"Settlement Sent","date":26},{"stage":"Settlement Signed","date":17},{"stage":"Awaiting Payment","date":10},{"stage":"Paid","date":3}],"settlementSignedDate":17,"partnerFirm":"Harbor Law Group"},{"client_id":"DM103762","name":"Keiko Eastman","state":"FL","creditor":"Brightway","instance":1,"stage":"Settlement Sent","sentDate":101,"demandLetterDate":65,"paidDate":null,"email":"keiko.eastman@example.com","violationType":"FDCPA","originalDebt":2300,"debtWaived":null,"referralFee":2750,"notes":"Follow up Friday","stageDate":33,"stageHistory":[{"stage":"Sent to Partner","date":101},{"stage":"Approved","date":91},{"stage":"Retainer Sent","date":83},{"stage":"Retainer Signed","date":75},{"stage":"Demand Letter Sent","date":65},{"stage":"Offer Received","date":62},{"stage":"Offer Sent to Client","date":54},{"stage":"Client Accepted","date":43},{"stage":"Settlement Sent","date":33}],"settlementSignedDate":null,"partnerFirm":"Harbor Law Group"},{"client_id":"DM103762","name":"Keiko Eastman","state":"FL","creditor":"Keystone Lending","instance":1,"stage":"Awaiting Payment","sentDate":110,"demandLetterDate":75,"paidDate":null,"email":"keiko.eastman@example.com","violationType":"FDCPA","originalDebt":null,"debtWaived":null,"referralFee":4200,"notes":"Waiting on signed retainer","stageDate":24,"stageHistory":[{"stage":"Sent to Partner","date":110},{"stage":"Approved","date":101},{"stage":"Retainer Sent","date":94},{"stage":"Retainer Signed","date":84},{"stage":"Demand Letter Sent","date":75},{"stage":"Offer Received","date":66},{"stage":"Offer Sent to Client","date":57},{"stage":"Client Accepted","date":52},{"stage":"Settlement Sent","date":44},{"stage":"Settlement Signed","date":33},{"stage":"Awaiting Payment","date":24}],"settlementSignedDate":33,"partnerFirm":"Harbor Law Group"},{"client_id":"DM103762","name":"Keiko Eastman","state":"FL","creditor":"Keystone Lending","instance":2,"stage":"Awaiting Payment","sentDate":110,"demandLetterDate":75,"paidDate":null,"email":"keiko.eastman@example.com","violationType":"FDCPA","originalDebt":5510,"debtWaived":null,"referralFee":null,"notes":"","stageDate":24,"stageHistory":[{"stage":"Sent to Partner","date":110},{"stage":"Approved","date":101},{"stage":"Retainer Sent","date":94},{"stage":"Retainer Signed","date":84},{"stage":"Demand Letter Sent","date":75},{"stage":"Offer Received","date":66},{"stage":"Offer Sent to Client","date":57},{"stage":"Client Accepted","date":52},{"stage":"Settlement Sent","date":44},{"stage":"Settlement Signed","date":33},{"stage":"Awaiting Payment","date":24}],"settlementSignedDate":33,"partnerFirm":"Harbor Law Group"},{"client_id":"DM103899","name":"Malik Abara","state":"MI","creditor":"Keystone Lending","instance":1,"stage":"Retainer Sent","sentDate":11,"demandLetterDate":null,"paidDate":null,"email":"malik.abara@example.com","violationType":"FDCPA","originalDebt":2760,"debtWaived":null,"referralFee":null,"notes":"","stageDate":1,"stageHistory":[{"stage":"Sent to Partner","date":11},{"stage":"Approved","date":4},{"stage":"Retainer Sent","date":1}],"settlementSignedDate":null,"partnerFirm":"Harbor Law Group"},{"client_id":"DM103899","name":"Malik Abara","state":"MI","creditor":"Northline Bank","instance":1,"stage":"Retainer Signed","sentDate":33,"demandLetterDate":null,"paidDate":null,"email":"malik.abara@example.com","violationType":"FDCPA","originalDebt":2300,"debtWaived":null,"referralFee":null,"notes":"","stageDate":9,"stageHistory":[{"stage":"Sent to Partner","date":33},{"stage":"Approved","date":23},{"stage":"Retainer Sent","date":19},{"stage":"Retainer Signed","date":9}],"settlementSignedDate":null,"partnerFirm":"Harbor Law Group"},{"client_id":"DM103899","name":"Malik Abara","state":"MI","creditor":"Northline Bank","instance":2,"stage":"Retainer Signed","sentDate":33,"demandLetterDate":null,"paidDate":null,"email":"malik.abara@example.com","violationType":"FDCPA","originalDebt":null,"debtWaived":null,"referralFee":null,"notes":"","stageDate":9,"stageHistory":[{"stage":"Sent to Partner","date":33},{"stage":"Approved","date":23},{"stage":"Retainer Sent","date":19},{"stage":"Retainer Signed","date":9}],"settlementSignedDate":null,"partnerFirm":"Harbor Law Group"},{"client_id":"DM103899","name":"Malik Abara","state":"MI","creditor":"Northline Bank","instance":3,"stage":"Retainer Signed","sentDate":33,"demandLetterDate":null,"paidDate":null,"email":"malik.abara@example.com","violationType":"FDCPA","originalDebt":2920,"debtWaived":null,"referralFee":null,"notes":"","stageDate":9,"stageHistory":[{"stage":"Sent to Partner","date":33},{"stage":"Approved","date":23},{"stage":"Retainer Sent","date":19},{"stage":"Retainer Signed","date":9}],"settlementSignedDate":null,"partnerFirm":"Harbor Law Group"},{"client_id":"DM104036","name":"Astrid Oyelowo","state":null,"creditor":"Brightway","instance":1,"stage":"Paid","sentDate":100,"demandLetterDate":66,"paidDate":27,"email":"astrid.oyelowo@example.com","violationType":"FDCPA","originalDebt":6800,"debtWaived":6800,"referralFee":4200,"notes":"Follow up Friday","stageDate":27,"stageHistory":[{"stage":"Sent to Partner","date":100},{"stage":"Approved","date":89},{"stage":"Retainer Sent","date":81},{"stage":"Retainer Signed","date":73},{"stage":"Demand Letter Sent","date":66},{"stage":"Offer Received","date":59},{"stage":"Offer Sent to Client","date":53},{"stage":"Client Accepted","date":49},{"stage":"Settlement Sent","date":39},{"stage":"Settlement Signed","date":35},{"stage":"Awaiting Payment","date":31},{"stage":"Paid","date":27}],"settlementSignedDate":35,"partnerFirm":"Harbor Law Group"},{"client_id":"DM104036","name":"Astrid Oyelowo","state":"CA","creditor":"Northline Bank","instance":1,"stage":"Demand Letter Sent","sentDate":31,"demandLetterDate":6,"paidDate":null,"email":"astrid.oyelowo@example.com","violationType":"TCPA","originalDebt":5200,"debtWaived":null,"referralFee":null,"notes":"Follow up Friday","stageDate":6,"stageHistory":[{"stage":"Sent to Partner","date":31},{"stage":"Approved","date":23},{"stage":"Retainer Sent","date":14},{"stage":"Retainer Signed","date":9},{"stage":"Demand Letter Sent","date":6}],"settlementSignedDate":null,"partnerFirm":"Harbor Law Group"},{"client_id":"DM104036","name":"Astrid Oyelowo","state":"CA","creditor":"Northline Bank","instance":2,"stage":"Demand Letter Sent","sentDate":31,"demandLetterDate":6,"paidDate":null,"email":"astrid.oyelowo@example.com","violationType":"FDCPA","originalDebt":5510,"debtWaived":null,"referralFee":null,"notes":"Client confirmed call log","stageDate":6,"stageHistory":[{"stage":"Sent to Partner","date":31},{"stage":"Approved","date":23},{"stage":"Retainer Sent","date":14},{"stage":"Retainer Signed","date":9},{"stage":"Demand Letter Sent","date":6}],"settlementSignedDate":null,"partnerFirm":"Harbor Law Group"},{"client_id":"DM104173","name":"Bruno Kowalczyk","state":"MI","creditor":"Northline Bank","instance":1,"stage":"Demand Letter Sent","sentDate":36,"demandLetterDate":6,"paidDate":null,"email":"bruno.kowalczyk@example.com","violationType":"FDCPA","originalDebt":2760,"debtWaived":null,"referralFee":null,"notes":"Waiting on signed retainer","stageDate":6,"stageHistory":[{"stage":"Sent to Partner","date":36},{"stage":"Approved","date":28},{"stage":"Retainer Sent","date":23},{"stage":"Retainer Signed","date":15},{"stage":"Demand Letter Sent","date":6}],"settlementSignedDate":null,"partnerFirm":"Harbor Law Group"},{"client_id":"DM104173","name":"Bruno Kowalczyk","state":"MI","creditor":"Keystone Lending","instance":1,"stage":"Retainer Signed","sentDate":57,"demandLetterDate":null,"paidDate":null,"email":"bruno.kowalczyk@example.com","violationType":"FCRA","originalDebt":640,"debtWaived":null,"referralFee":null,"notes":"","stageDate":33,"stageHistory":[{"stage":"Sent to Partner","date":57},{"stage":"Approved","date":47},{"stage":"Retainer Sent","date":41},{"stage":"Retainer Signed","date":33}],"settlementSignedDate":null,"partnerFirm":"Harbor Law Group"},{"client_id":"DM104173","name":"Bruno Kowalczyk","state":"MI","creditor":"Keystone Lending","instance":2,"stage":"Retainer Signed","sentDate":57,"demandLetterDate":null,"paidDate":null,"email":"bruno.kowalczyk@example.com","violationType":"FDCPA","originalDebt":null,"debtWaived":null,"referralFee":null,"notes":"","stageDate":33,"stageHistory":[{"stage":"Sent to Partner","date":57},{"stage":"Approved","date":47},{"stage":"Retainer Sent","date":41},{"stage":"Retainer Signed","date":33}],"settlementSignedDate":null,"partnerFirm":"Harbor Law Group"},{"client_id":"DM104173","name":"Bruno Kowalczyk","state":"MI","creditor":"Keystone Lending","instance":3,"stage":"Retainer Signed","sentDate":57,"demandLetterDate":null,"paidDate":null,"email":"bruno.kowalczyk@example.com","violationType":"FDCPA","originalDebt":1260,"debtWaived":null,"referralFee":null,"notes":"Follow up Friday","stageDate":33,"stageHistory":[{"stage":"Sent to Partner","date":57},{"stage":"Approved","date":47},{"stage":"Retainer Sent","date":41},{"stage":"Retainer Signed","date":33}],"settlementSignedDate":null,"partnerFirm":"Harbor Law Group"},{"client_id":"DM104310","name":"Celeste Varga","state":"CA","creditor":"Crestview Bank","instance":1,"stage":"Sent to Partner","sentDate":33,"demandLetterDate":null,"paidDate":null,"email":"celeste.varga@example.com","violationType":"TCPA","originalDebt":5200,"debtWaived":null,"referralFee":null,"notes":"Waiting on signed retainer","stageDate":33,"stageHistory":[{"stage":"Sent to Partner","date":33}],"settlementSignedDate":null,"partnerFirm":"Harbor Law Group"},{"client_id":"DM104310","name":"Celeste Varga","state":"CA","creditor":"Crestview Bank","instance":2,"stage":"Sent to Partner","sentDate":33,"demandLetterDate":null,"paidDate":null,"email":"celeste.varga@example.com","violationType":"FDCPA","originalDebt":5510,"debtWaived":null,"referralFee":null,"notes":"Client confirmed call log","stageDate":33,"stageHistory":[{"stage":"Sent to Partner","date":33}],"settlementSignedDate":null,"partnerFirm":"Harbor Law Group"},{"client_id":"DM104310","name":"Celeste Varga","state":"CA","creditor":"Alder Financial","instance":1,"stage":"Retainer Signed","sentDate":37,"demandLetterDate":null,"paidDate":null,"email":"celeste.varga@example.com","violationType":"FDCPA","originalDebt":3400,"debtWaived":null,"referralFee":null,"notes":"","stageDate":9,"stageHistory":[{"stage":"Sent to Partner","date":37},{"stage":"Approved","date":27},{"stage":"Retainer Sent","date":17},{"stage":"Retainer Signed","date":9}],"settlementSignedDate":null,"partnerFirm":"Harbor Law Group"},{"client_id":"DM104310","name":"Celeste Varga","state":"CA","creditor":"Alder Financial","instance":2,"stage":"Retainer Signed","sentDate":37,"demandLetterDate":null,"paidDate":null,"email":"celeste.varga@example.com","violationType":"FDCPA","originalDebt":3710,"debtWaived":null,"referralFee":null,"notes":"","stageDate":9,"stageHistory":[{"stage":"Sent to Partner","date":37},{"stage":"Approved","date":27},{"stage":"Retainer Sent","date":17},{"stage":"Retainer Signed","date":9}],"settlementSignedDate":null,"partnerFirm":"Harbor Law Group"},{"client_id":"DM104310","name":"Celeste Varga","state":"CA","creditor":"Summit Card","instance":1,"stage":"Paid","sentDate":74,"demandLetterDate":50,"paidDate":3,"email":"celeste.varga@example.com","violationType":"FDCPA","originalDebt":5200,"debtWaived":5200,"referralFee":2750,"notes":"Waiting on signed retainer","stageDate":3,"stageHistory":[{"stage":"Sent to Partner","date":74},{"stage":"Approved","date":68},{"stage":"Retainer Sent","date":63},{"stage":"Retainer Signed","date":60},{"stage":"Demand Letter Sent","date":50},{"stage":"Offer Received","date":45},{"stage":"Offer Sent to Client","date":40},{"stage":"Client Accepted","date":34},{"stage":"Settlement Sent","date":24},{"stage":"Settlement Signed","date":14},{"stage":"Awaiting Payment","date":8},{"stage":"Paid","date":3}],"settlementSignedDate":14,"partnerFirm":"Harbor Law Group"},{"client_id":"DM104310","name":"Celeste Varga","state":null,"creditor":"Summit Card","instance":2,"stage":"Paid","sentDate":74,"demandLetterDate":50,"paidDate":3,"email":"celeste.varga@example.com","violationType":"FDCPA","originalDebt":5510,"debtWaived":5510,"referralFee":null,"notes":"","stageDate":3,"stageHistory":[{"stage":"Sent to Partner","date":74},{"stage":"Approved","date":68},{"stage":"Retainer Sent","date":63},{"stage":"Retainer Signed","date":60},{"stage":"Demand Letter Sent","date":50},{"stage":"Offer Received","date":45},{"stage":"Offer Sent to Client","date":40},{"stage":"Client Accepted","date":34},{"stage":"Settlement Sent","date":24},{"stage":"Settlement Signed","date":14},{"stage":"Awaiting Payment","date":8},{"stage":"Paid","date":3}],"settlementSignedDate":14,"partnerFirm":"Harbor Law Group"},{"client_id":"DM104447","name":"Idris Escobar","state":"CA","creditor":"Northline Bank","instance":1,"stage":"Sent to Partner","sentDate":12,"demandLetterDate":null,"paidDate":null,"email":"idris.escobar@example.com","violationType":"FDCPA","originalDebt":2300,"debtWaived":null,"referralFee":null,"notes":"","stageDate":12,"stageHistory":[{"stage":"Sent to Partner","date":12}],"settlementSignedDate":null,"partnerFirm":"Harbor Law Group"},{"client_id":"DM104447","name":"Idris Escobar","state":"CA","creditor":"Northline Bank","instance":2,"stage":"Sent to Partner","sentDate":12,"demandLetterDate":null,"paidDate":null,"email":"idris.escobar@example.com","violationType":"FDCPA","originalDebt":2610,"debtWaived":null,"referralFee":null,"notes":"","stageDate":12,"stageHistory":[{"stage":"Sent to Partner","date":12}],"settlementSignedDate":null,"partnerFirm":"Harbor Law Group"},{"client_id":"DM104447","name":"Idris Escobar","state":"CA","creditor":"Keystone Lending","instance":1,"stage":"Demand Letter Sent","sentDate":53,"demandLetterDate":24,"paidDate":null,"email":"idris.escobar@example.com","violationType":"FDCPA","originalDebt":3400,"debtWaived":null,"referralFee":null,"notes":"Waiting on signed retainer","stageDate":24,"stageHistory":[{"stage":"Sent to Partner","date":53},{"stage":"Approved","date":48},{"stage":"Retainer Sent","date":37},{"stage":"Retainer Signed","date":31},{"stage":"Demand Letter Sent","date":24}],"settlementSignedDate":null,"partnerFirm":"Harbor Law Group"},{"client_id":"DM104447","name":"Idris Escobar","state":"CA","creditor":"Alder Financial","instance":1,"stage":"Demand Letter Sent","sentDate":53,"demandLetterDate":16,"paidDate":null,"email":"idris.escobar@example.com","violationType":"FDCPA","originalDebt":1150,"debtWaived":null,"referralFee":null,"notes":"","stageDate":16,"stageHistory":[{"stage":"Sent to Partner","date":53},{"stage":"Approved","date":45},{"stage":"Retainer Sent","date":36},{"stage":"Retainer Signed","date":25},{"stage":"Demand Letter Sent","date":16}],"settlementSignedDate":null,"partnerFirm":"Harbor Law Group"},{"client_id":"DM104584","name":"Noor Ulrich","state":"TX","creditor":"Northline Bank","instance":1,"stage":"Offer Sent to Client","sentDate":46,"demandLetterDate":13,"paidDate":null,"email":"noor.ulrich@example.com","violationType":"FDCPA","originalDebt":null,"debtWaived":null,"referralFee":null,"notes":"","stageDate":4,"stageHistory":[{"stage":"Sent to Partner","date":46},{"stage":"Approved","date":39},{"stage":"Retainer Sent","date":30},{"stage":"Retainer Signed","date":24},{"stage":"Demand Letter Sent","date":13},{"stage":"Offer Received","date":9},{"stage":"Offer Sent to Client","date":4}],"settlementSignedDate":null,"partnerFirm":"Harbor Law Group"},{"client_id":"DM104584","name":"Noor Ulrich","state":"TX","creditor":"Northline Bank","instance":2,"stage":"Offer Sent to Client","sentDate":46,"demandLetterDate":13,"paidDate":null,"email":"noor.ulrich@example.com","violationType":"FDCPA","originalDebt":3070,"debtWaived":null,"referralFee":null,"notes":"Client confirmed call log","stageDate":4,"stageHistory":[{"stage":"Sent to Partner","date":46},{"stage":"Approved","date":39},{"stage":"Retainer Sent","date":30},{"stage":"Retainer Signed","date":24},{"stage":"Demand Letter Sent","date":13},{"stage":"Offer Received","date":9},{"stage":"Offer Sent to Client","date":4}],"settlementSignedDate":null,"partnerFirm":"Harbor Law Group"},{"client_id":"DM104584","name":"Noor Ulrich","state":"TX","creditor":"Summit Card","instance":1,"stage":"Offer Received","sentDate":31,"demandLetterDate":14,"paidDate":null,"email":"noor.ulrich@example.com","violationType":"FDCPA","originalDebt":null,"debtWaived":null,"referralFee":null,"notes":"Waiting on signed retainer","stageDate":4,"stageHistory":[{"stage":"Sent to Partner","date":31},{"stage":"Approved","date":27},{"stage":"Retainer Sent","date":24},{"stage":"Retainer Signed","date":17},{"stage":"Demand Letter Sent","date":14},{"stage":"Offer Received","date":4}],"settlementSignedDate":null,"partnerFirm":"Harbor Law Group"},{"client_id":"DM104721","name":"Wesley Ibarra","state":"NC","creditor":"Brightway","instance":1,"stage":"Paid","sentDate":84,"demandLetterDate":53,"paidDate":4,"email":"wesley.ibarra@example.com","violationType":"FDCPA","originalDebt":2300,"debtWaived":2300,"referralFee":2000,"notes":"","stageDate":4,"stageHistory":[{"stage":"Sent to Partner","date":84},{"stage":"Approved","date":78},{"stage":"Retainer Sent","date":70},{"stage":"Retainer Signed","date":64},{"stage":"Demand Letter Sent","date":53},{"stage":"Offer Received","date":45},{"stage":"Offer Sent to Client","date":34},{"stage":"Client Accepted","date":30},{"stage":"Settlement Sent","date":22},{"stage":"Settlement Signed","date":14},{"stage":"Awaiting Payment","date":7},{"stage":"Paid","date":4}],"settlementSignedDate":14,"partnerFirm":"Harbor Law Group"},{"client_id":"DM104721","name":"Wesley Ibarra","state":"NC","creditor":"Brightway","instance":2,"stage":"Paid","sentDate":84,"demandLetterDate":53,"paidDate":4,"email":"wesley.ibarra@example.com","violationType":"FDCPA","originalDebt":null,"debtWaived":null,"referralFee":null,"notes":"Client confirmed call log","stageDate":4,"stageHistory":[{"stage":"Sent to Partner","date":84},{"stage":"Approved","date":78},{"stage":"Retainer Sent","date":70},{"stage":"Retainer Signed","date":64},{"stage":"Demand Letter Sent","date":53},{"stage":"Offer Received","date":45},{"stage":"Offer Sent to Client","date":34},{"stage":"Client Accepted","date":30},{"stage":"Settlement Sent","date":22},{"stage":"Settlement Signed","date":14},{"stage":"Awaiting Payment","date":7},{"stage":"Paid","date":4}],"settlementSignedDate":14,"partnerFirm":"Harbor Law Group"},{"client_id":"DM104858","name":"Talia Jennings","state":"CA","creditor":"Northline Bank","instance":1,"stage":"Sent to Partner","sentDate":12,"demandLetterDate":null,"paidDate":null,"email":"talia.jennings@example.com","violationType":"FDCPA","originalDebt":6800,"debtWaived":null,"referralFee":null,"notes":"","stageDate":12,"stageHistory":[{"stage":"Sent to Partner","date":12}],"settlementSignedDate":null,"partnerFirm":"Harbor Law Group"},{"client_id":"DM104858","name":"Talia Jennings","state":"CA","creditor":"Crestview Bank","instance":1,"stage":"Declined","sentDate":30,"demandLetterDate":null,"paidDate":null,"email":"talia.jennings@example.com","violationType":"FDCPA","originalDebt":2300,"debtWaived":null,"referralFee":null,"notes":"Waiting on signed retainer","stageDate":21,"stageHistory":[{"stage":"Sent to Partner","date":30},{"stage":"Declined","date":21}],"settlementSignedDate":null,"partnerFirm":"Harbor Law Group"},{"client_id":"DM104858","name":"Talia Jennings","state":"CA","creditor":"Crestview Bank","instance":2,"stage":"Declined","sentDate":30,"demandLetterDate":null,"paidDate":null,"email":"talia.jennings@example.com","violationType":"FDCPA","originalDebt":2610,"debtWaived":null,"referralFee":null,"notes":"","stageDate":21,"stageHistory":[{"stage":"Sent to Partner","date":30},{"stage":"Declined","date":21}],"settlementSignedDate":null,"partnerFirm":"Harbor Law Group"},{"client_id":"DM104858","name":"Talia Jennings","state":"CA","creditor":"Crestview Bank","instance":3,"stage":"Declined","sentDate":30,"demandLetterDate":null,"paidDate":null,"email":"talia.jennings@example.com","violationType":"FDCPA","originalDebt":2920,"debtWaived":null,"referralFee":null,"notes":"","stageDate":21,"stageHistory":[{"stage":"Sent to Partner","date":30},{"stage":"Declined","date":21}],"settlementSignedDate":null,"partnerFirm":"Harbor Law Group"},{"client_id":"DM104995","name":"Emeka Castile","state":"CA","creditor":"First Pioneer","instance":1,"stage":"Paid","sentDate":104,"demandLetterDate":85,"paidDate":38,"email":"emeka.castile@example.com","violationType":"FDCPA","originalDebt":4100,"debtWaived":4100,"referralFee":null,"notes":"Client confirmed call log","stageDate":38,"stageHistory":[{"stage":"Sent to Partner","date":104},{"stage":"Approved","date":101},{"stage":"Retainer Sent","date":98},{"stage":"Retainer Signed","date":88},{"stage":"Demand Letter Sent","date":85},{"stage":"Offer Received","date":74},{"stage":"Offer Sent to Client","date":68},{"stage":"Client Accepted","date":58},{"stage":"Settlement Sent","date":55},{"stage":"Settlement Signed","date":51},{"stage":"Awaiting Payment","date":46},{"stage":"Paid","date":38}],"settlementSignedDate":51,"partnerFirm":"Harbor Law Group"},{"client_id":"DM104995","name":"Emeka Castile","state":"CA","creditor":"Summit Card","instance":1,"stage":"Retainer Signed","sentDate":16,"demandLetterDate":null,"paidDate":null,"email":"emeka.castile@example.com","violationType":"FDCPA","originalDebt":null,"debtWaived":null,"referralFee":null,"notes":"Waiting on signed retainer","stageDate":1,"stageHistory":[{"stage":"Sent to Partner","date":16},{"stage":"Approved","date":13},{"stage":"Retainer Sent","date":9},{"stage":"Retainer Signed","date":1}],"settlementSignedDate":null,"partnerFirm":"Harbor Law Group"},{"client_id":"DM104995","name":"Emeka Castile","state":"CA","creditor":"Summit Card","instance":2,"stage":"Retainer Signed","sentDate":16,"demandLetterDate":null,"paidDate":null,"email":"emeka.castile@example.com","violationType":"FDCPA","originalDebt":null,"debtWaived":null,"referralFee":null,"notes":"Follow up Friday","stageDate":1,"stageHistory":[{"stage":"Sent to Partner","date":16},{"stage":"Approved","date":13},{"stage":"Retainer Sent","date":9},{"stage":"Retainer Signed","date":1}],"settlementSignedDate":null,"partnerFirm":"Harbor Law Group"}]);
+
+const CLIENT_SEED = [{"client_id":"DM100200","name":"Naomi Jovanovic","address":"972 Alder Street","city":"Durham","state":"NC","zip":"27701","cellPhone":"(919) 555-0100","homePhone":"","email":"naomi.jovanovic@example.com","creditorsRaw":"Keystone Lending, Northline Bank"},{"client_id":"DM100337","name":"Elias Yamada","address":"863 Birch Way","city":"Lansing","state":"MI","zip":"48933","cellPhone":"(517) 555-0101","homePhone":"","email":"elias.yamada@example.com","creditorsRaw":"First Pioneer, Union Federal"},{"client_id":"DM100474","name":"Priya Fontaine","address":"633 Maple Court","city":"Orlando","state":"FL","zip":"32801","cellPhone":"(813) 555-0102","homePhone":"","email":"priya.fontaine@example.com","creditorsRaw":"Crestview Bank"},{"client_id":"DM100611","name":"Marcus Tavares","address":"213 Sycamore Drive","city":"Fresno","state":"CA","zip":"93701","cellPhone":"(619) 555-0103","homePhone":"","email":"marcus.tavares@example.com","creditorsRaw":"Keystone Lending"},{"client_id":"DM100748","name":"Leona Haddad","address":"633 Sycamore Drive","city":"Riverside","state":"CA","zip":"92501","cellPhone":"(619) 555-0104","homePhone":"","email":"leona.haddad@example.com","creditorsRaw":"Keystone Lending, Crestview Bank, First Pioneer"},{"client_id":"DM100885","name":"Dmitri Mercer","address":"276 Maple Court","city":"Chula Vista","state":"CA","zip":"91910","cellPhone":"(619) 555-0105","homePhone":"","email":"dmitri.mercer@example.com","creditorsRaw":"Alder Financial, First Pioneer"},{"client_id":"DM101022","name":"Carmen Brandt","address":"114 Alder Street","city":"Erie","state":"PA","zip":"16501","cellPhone":"(610) 555-0106","homePhone":"","email":"carmen.brandt@example.com","creditorsRaw":"Northline Bank, Alder Financial, Crestview Bank"},{"client_id":"DM101159","name":"Owen Novak","address":"652 Laurel Road","city":"Chula Vista","state":"CA","zip":"91910","cellPhone":"(619) 555-0107","homePhone":"","email":"owen.novak@example.com","creditorsRaw":"Northline Bank, First Pioneer"},{"client_id":"DM101296","name":"Yusuf Lombardi","address":"259 Aspen Place","city":"Allentown","state":"PA","zip":"18101","cellPhone":"(610) 555-0108","homePhone":"","email":"yusuf.lombardi@example.com","creditorsRaw":"Crestview Bank"},{"client_id":"DM101433","name":"Hannah Ashworth","address":"161 Sycamore Drive","city":"Flint","state":"MI","zip":"48502","cellPhone":"(517) 555-0109","homePhone":"","email":"hannah.ashworth@example.com","creditorsRaw":"Crestview Bank"},{"client_id":"DM101570","name":"Rafael Kessler","address":"429 Laurel Road","city":"Chula Vista","state":"CA","zip":"91910","cellPhone":"(619) 555-0110","homePhone":"","email":"rafael.kessler@example.com","creditorsRaw":"First Pioneer, Union Federal"},{"client_id":"DM101707","name":"Ingrid Whitfield","address":"733 Sycamore Drive","city":"Lansing","state":"MI","zip":"48933","cellPhone":"(517) 555-0111","homePhone":"","email":"ingrid.whitfield@example.com","creditorsRaw":"Brightway, Northline Bank"},{"client_id":"DM101844","name":"Theo Imani","address":"469 Sycamore Drive","city":"Plano","state":"TX","zip":"75023","cellPhone":"(972) 555-0112","homePhone":"","email":"theo.imani@example.com","creditorsRaw":"Northline Bank, First Pioneer"},{"client_id":"DM101981","name":"Simone Fairbanks","address":"208 Aspen Place","city":"Chula Vista","state":"CA","zip":"91910","cellPhone":"(619) 555-0113","homePhone":"","email":"simone.fairbanks@example.com","creditorsRaw":"Harlan Bank, Crestview Bank, Union Federal"},{"client_id":"DM102118","name":"Andre Hollis","address":"925 Juniper Lane","city":"Fresno","state":"CA","zip":"93701","cellPhone":"(619) 555-0114","homePhone":"","email":"andre.hollis@example.com","creditorsRaw":"Northline Bank, Crestview Bank"},{"client_id":"DM102255","name":"Mei Zielinski","address":"440 Hawthorn Street","city":"Durham","state":"NC","zip":"27701","cellPhone":"(919) 555-0115","homePhone":"","email":"mei.zielinski@example.com","creditorsRaw":"Union Federal, First Pioneer, Northline Bank"},{"client_id":"DM102392","name":"Callum Galloway","address":"143 Maple Court","city":"Chula Vista","state":"CA","zip":"91910","cellPhone":"(619) 555-0116","homePhone":"","email":"callum.galloway@example.com","creditorsRaw":"Northline Bank"},{"client_id":"DM102529","name":"Rosa Renaud","address":"963 Hawthorn Street","city":"Erie","state":"PA","zip":"16501","cellPhone":"(610) 555-0117","homePhone":"","email":"rosa.renaud@example.com","creditorsRaw":"Crestview Bank, Northline Bank"},{"client_id":"DM102666","name":"Jerome Dunmore","address":"845 Hawthorn Street","city":"Erie","state":"PA","zip":"16501","cellPhone":"(610) 555-0118","homePhone":"","email":"jerome.dunmore@example.com","creditorsRaw":"Crestview Bank"},{"client_id":"DM102803","name":"Anika Greer","address":"916 Cedar Terrace","city":"Allentown","state":"PA","zip":"18101","cellPhone":"(610) 555-0119","homePhone":"","email":"anika.greer@example.com","creditorsRaw":"Keystone Lending"},{"client_id":"DM102940","name":"Victor Quimby","address":"708 Maple Court","city":"Plano","state":"TX","zip":"75023","cellPhone":"(972) 555-0120","homePhone":"","email":"victor.quimby@example.com","creditorsRaw":"First Pioneer, Northline Bank"},{"client_id":"DM103077","name":"Paloma Pruitt","address":"256 Birch Way","city":"Allentown","state":"PA","zip":"18101","cellPhone":"(610) 555-0121","homePhone":"","email":"paloma.pruitt@example.com","creditorsRaw":"Crestview Bank, Alder Financial, Keystone Lending"},{"client_id":"DM103214","name":"Gideon Corrigan","address":"293 Willow Avenue","city":"Greensboro","state":"NC","zip":"27401","cellPhone":"(919) 555-0122","homePhone":"","email":"gideon.corrigan@example.com","creditorsRaw":"Keystone Lending"},{"client_id":"DM103351","name":"Farah Bellamy","address":"706 Juniper Lane","city":"Erie","state":"PA","zip":"16501","cellPhone":"(610) 555-0123","homePhone":"","email":"farah.bellamy@example.com","creditorsRaw":"Crestview Bank"},{"client_id":"DM103488","name":"Lucia Sorensen","address":"477 Cedar Terrace","city":"Fresno","state":"CA","zip":"93701","cellPhone":"(619) 555-0124","homePhone":"","email":"lucia.sorensen@example.com","creditorsRaw":"Northline Bank, Brightway, Keystone Lending"},{"client_id":"DM103625","name":"Desmond Delgado","address":"405 Birch Way","city":"Chula Vista","state":"CA","zip":"91910","cellPhone":"(619) 555-0125","homePhone":"","email":"desmond.delgado@example.com","creditorsRaw":"Union Federal"},{"client_id":"DM103762","name":"Keiko Eastman","address":"626 Birch Way","city":"Tampa","state":"FL","zip":"33602","cellPhone":"(813) 555-0126","homePhone":"","email":"keiko.eastman@example.com","creditorsRaw":"Brightway, Keystone Lending"},{"client_id":"DM103899","name":"Malik Abara","address":"131 Juniper Lane","city":"Lansing","state":"MI","zip":"48933","cellPhone":"(517) 555-0127","homePhone":"","email":"malik.abara@example.com","creditorsRaw":"Keystone Lending, Northline Bank"},{"client_id":"DM104036","name":"Astrid Oyelowo","address":"798 Alder Street","city":"Oakland","state":"CA","zip":"94601","cellPhone":"(619) 555-0128","homePhone":"","email":"astrid.oyelowo@example.com","creditorsRaw":"Brightway, Northline Bank"},{"client_id":"DM104173","name":"Bruno Kowalczyk","address":"577 Sycamore Drive","city":"Flint","state":"MI","zip":"48502","cellPhone":"(517) 555-0129","homePhone":"","email":"bruno.kowalczyk@example.com","creditorsRaw":"Northline Bank, Keystone Lending"},{"client_id":"DM104310","name":"Celeste Varga","address":"633 Sycamore Drive","city":"Fresno","state":"CA","zip":"93701","cellPhone":"(619) 555-0130","homePhone":"","email":"celeste.varga@example.com","creditorsRaw":"Crestview Bank, Alder Financial, Summit Card"},{"client_id":"DM104447","name":"Idris Escobar","address":"260 Cedar Terrace","city":"Chula Vista","state":"CA","zip":"91910","cellPhone":"(619) 555-0131","homePhone":"","email":"idris.escobar@example.com","creditorsRaw":"Northline Bank, Keystone Lending, Alder Financial"},{"client_id":"DM104584","name":"Noor Ulrich","address":"337 Aspen Place","city":"El Paso","state":"TX","zip":"79901","cellPhone":"(972) 555-0132","homePhone":"","email":"noor.ulrich@example.com","creditorsRaw":"Northline Bank, Summit Card"},{"client_id":"DM104721","name":"Wesley Ibarra","address":"454 Birch Way","city":"Durham","state":"NC","zip":"27701","cellPhone":"(919) 555-0133","homePhone":"","email":"wesley.ibarra@example.com","creditorsRaw":"Brightway"},{"client_id":"DM104858","name":"Talia Jennings","address":"321 Willow Avenue","city":"Chula Vista","state":"CA","zip":"91910","cellPhone":"(619) 555-0134","homePhone":"","email":"talia.jennings@example.com","creditorsRaw":"Northline Bank, Crestview Bank"},{"client_id":"DM104995","name":"Emeka Castile","address":"562 Juniper Lane","city":"Chula Vista","state":"CA","zip":"91910","cellPhone":"(619) 555-0135","homePhone":"","email":"emeka.castile@example.com","creditorsRaw":"First Pioneer, Summit Card"}];
+
+/* ---------- Client profiles (contact info, notes, call log) ---------- */
+let clients = {};            // key -> client doc
+let clientDocIds = {};       // key -> firestore doc id
+let unsubClients = null;
+let openProfileKey = null, profileEditing = false;
+
+function normName(n){ return (n||'').toLowerCase().replace(/\(.*?\)/g,'').replace(/[^a-z0-9]/g,''); }
+function clientKeyFor(o){ return (o.client_id && String(o.client_id).trim()) ? String(o.client_id).trim() : 'name_'+normName(o.name); }
+function emptyClient(name, cid){
+  return {client_id:cid||null, name:name||'', email:'', cellPhone:'', homePhone:'', address:'', city:'', state:'', zip:'',
+    dob:'', spanishSpeaking:'No', status:'Active', callCount:0, lastCallDate:null, notes:[], createdAt:todayISO()};
+}
+// Find the profile for a tradeline row: by client_id first, then by name.
+function findClientKey(name, cid){
+  if(cid && clients[String(cid).trim()]) return String(cid).trim();
+  const nk='name_'+normName(name);
+  if(clients[nk]) return nk;
+  const byName=Object.keys(clients).find(k=>normName(clients[k].name)===normName(name));
+  return byName||null;
+}
+async function seedClients(){
+  const marker = await db.collection('meta').doc('clientSeed_v1').get();
+  if(marker.exists && marker.data().imported) return;
+  const batch=db.batch();
+  CLIENT_SEED.forEach(c=>{
+    const doc=Object.assign(emptyClient(c.name,c.client_id),{email:c.email,cellPhone:c.cellPhone,homePhone:c.homePhone,
+      address:c.address,city:c.city,state:c.state,zip:c.zip});
+    batch.set(db.collection('clients').doc(clientKeyFor(doc)), doc, {merge:true});
+  });
+  batch.set(db.collection('meta').doc('clientSeed_v1'),{imported:true,importedAt:new Date().toISOString()});
+  await batch.commit();
+}
+async function startClientListener(){
+  try{ await seedClients(); }catch(e){ showErr('Client seed failed: '+e.message); }
+  unsubClients = db.collection('clients').onSnapshot(snap=>{
+    clients={}; clientDocIds={};
+    snap.forEach(d=>{ const data=d.data(); if(!data.notes) data.notes=[]; clients[d.id]=data; clientDocIds[d.id]=d.id; });
+    if(openProfileKey) renderProfile();
+  }, err=>showErr('Client sync error: '+err.message));
+}
+// Wrap a client name so it opens the profile from any table.
+function nameLink(name, cid){
+  const safe=(name||'').replace(/'/g,"\\'");
+  const c=cid?String(cid).replace(/'/g,"\\'"):'';
+  return `<span class="client-link" title="Open client details" onclick="event.stopPropagation();openProfile('${safe}','${c}')">${name}</span>`;
+}
+function openProfile(name, cid){
+  let key=findClientKey(name, cid);
+  if(!key){
+    // No profile yet — build one in memory from the tradeline data; saved to Firestore on first edit/note/call.
+    const tl=rows.find(r=>r.name===name)||{};
+    key=clientKeyFor({client_id:cid||tl.client_id,name});
+    clients[key]=Object.assign(emptyClient(name, cid||tl.client_id||null),{email:tl.email||'',state:tl.state||''});
+    clients[key]._unsaved=true;
+  }
+  openProfileKey=key; profileEditing=false;
+  document.getElementById('profileBackdrop').classList.add('open');
+  renderProfile();
+}
+function closeProfile(){ openProfileKey=null; profileEditing=false; document.getElementById('profileBackdrop').classList.remove('open'); }
+document.addEventListener('keydown',e=>{ if(e.key==='Escape' && openProfileKey) closeProfile(); });
+
+function esc(s){ return (s==null?'':String(s)).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;'); }
+function fmtDateUS(iso){ if(!iso) return 'N/A'; const [y,m,d]=iso.split('-'); return `${parseInt(m)}/${parseInt(d)}/${y.slice(2)}`; }
+function telHref(p){ return 'tel:'+(p||'').replace(/[^0-9+]/g,''); }
+function fmtPhone(p){ const d=(p||'').replace(/\D/g,''); return d.length===10?`(${d.slice(0,3)}) ${d.slice(3,6)}-${d.slice(6)}`:(p||''); }
+
+const PROFILE_FIELDS=[
+  ['name','Name','text'],['client_id','Client ID','text'],['email','Email Address','text'],['cellPhone','Cell Phone','text'],
+  ['homePhone','Home Phone','text'],['dob','Date of Birth','date'],['status','Status','select',['Active','Inactive','Settled','Dropped']],
+  ['spanishSpeaking','Spanish Speaking','select',['No','Yes']],
+  ['address','Address','text','wide'],['city','City','text'],['state','State','text'],['zip','ZIP','text']
+];
+
+function renderProfile(){
+  const c=clients[openProfileKey]; if(!c) return;
+  const tls=rows.map((r,i)=>({r,i})).filter(({r})=>(c.client_id && r.client_id===c.client_id) || normName(r.name)===normName(c.name));
+  const live=tls.filter(x=>!isLost(x.r)).length, lost=tls.length-live;
+  const phone=c.cellPhone||c.homePhone;
+
+  let details;
+  if(profileEditing){
+    details=PROFILE_FIELDS.map(([k,l,t,extra])=>{
+      const wide=extra==='wide'?' wide':'';
+      let input;
+      if(t==='select') input=`<select id="pf_${k}">${extra.map(o=>`<option ${c[k]===o?'selected':''}>${o}</option>`).join('')}</select>`;
+      else input=`<input id="pf_${k}" type="${t}" value="${esc(c[k])}">`;
+      return `<div class="detail${wide}"><div class="dl">${l}</div>${input}</div>`;
+    }).join('');
+  } else {
+    details=PROFILE_FIELDS.map(([k,l,t,extra])=>{
+      const wide=extra==='wide'?' wide':'';
+      let v=c[k];
+      if(k==='status') v=`<span class="status-pill ${v==='Active'?'active':v==='Inactive'||v==='Dropped'?'inactive':'other'}">${esc(v||'—')}</span>`;
+      else if(k==='dob') v=v?fmtDateUS(v):'N/A';
+      else if(k==='cellPhone'||k==='homePhone') v=v?`<a style="color:inherit;text-decoration:none;" href="${telHref(v)}">${esc(fmtPhone(v))}</a>`:'<span class="faint">—</span>';
+      else if(k==='email') v=v?`<a style="color:inherit;text-decoration:none;" href="mailto:${esc(v)}">${esc(v)}</a>`:'<span class="faint">—</span>';
+      else v=v?esc(v):'<span class="faint">—</span>';
+      return `<div class="detail${wide}"><div class="dl">${l}</div><div class="dv">${v}</div></div>`;
+    }).join('')
+    + `<div class="detail"><div class="dl">No of calls</div><div class="dv">${c.callCount||0}</div></div>
+       <div class="detail"><div class="dl">Last Call Date</div><div class="dv">${fmtDateUS(c.lastCallDate)}</div></div>`;
+  }
+
+  const tlRows=tls.length? tls.map(({r,i})=>{
+    const a=stageAging(r);
+    return `<tr><td>${esc(r.creditor)} <span class="subtext">#${r.instance}</span></td>
+      <td><span class="vt-badge">${r.violationType}</span></td>
+      <td><span class="${stageClass(r.stage)}" style="font-weight:700;">${r.stage}</span></td>
+      <td>${a?`<span class="aging-chip ${a.cls}">${a.label}</span>`:'—'}</td>
+      <td>${fmtMoney(r.originalDebt)}</td><td>${fmtMoney(r.debtWaived)}</td><td>${fmtMoney(r.referralFee)}</td>
+      <td class="subtext">${esc(r.notes||'')}</td></tr>`;
+  }).join('') : `<tr><td colspan="8" class="empty" style="padding:18px;">No tradelines in the tracker yet for this client${c.creditorsRaw?` — roster lists: ${esc(c.creditorsRaw)}`:''}. Use “Paste referral list” or “+ Add client” to add them.</td></tr>`;
+
+  const notes=(c.notes||[]).slice().sort((a,b)=>(b.at||'').localeCompare(a.at||''));
+  const notesHtml=notes.length? notes.map((n,idx)=>`<div class="note">
+      <div class="when">${esc((n.at||'').replace('T',' ').slice(0,16))}</div>
+      <div class="body">${esc(n.text)}<div class="who">${esc(n.by||'')}</div></div>
+      <span class="rm" title="Delete note" onclick="deleteNote('${esc(n.at)}')">✕</span></div>`).join('')
+    : `<div class="subtext" style="padding:6px 0 2px;">No notes yet. Log what happened on the last call, what the client was told, what's pending.</div>`;
+
+  document.getElementById('profilePanel').innerHTML=`
+    <div class="profile-head">
+      <span class="back" onclick="closeProfile()" title="Close (Esc)">←</span>
+      <h2>${esc(c.name)}'s Details<span class="subtext">${esc(c.client_id||'No client ID')}${c._unsaved?' · not saved yet — edit, log a call, or add a note to create the record':''}</span></h2>
+      <div class="profile-actions">
+        ${profileEditing
+          ? `<button class="btn ghost" onclick="cancelProfileEdit()">Cancel</button><button class="btn" onclick="saveProfile()">Save changes</button>`
+          : `<button class="btn ghost" onclick="startProfileEdit()">✎ Edit</button>
+             ${c.email?`<a class="btn ghost" href="mailto:${esc(c.email)}">✉ Email</a>`:''}
+             ${phone?`<a class="btn ghost" href="${telHref(phone)}">☎ Call client</a>`:''}
+             <button class="btn" onclick="logCall()" title="Adds 1 to the call count and stamps today's date">+ Log call</button>`}
+      </div>
+    </div>
+    <div class="card"><div class="detail-grid">${details}</div></div>
+    <div class="card">
+      <h3><span>Tradelines <span class="subtext" style="font-family:var(--mono);">${tls.length} total · <span style="color:var(--green)">${live} live</span> · <span style="color:var(--red)">${lost} lost</span></span></span></h3>
+      <div style="overflow-x:auto;"><table>
+        <thead><tr><th>Creditor</th><th>Type</th><th>Stage</th><th>In Stage</th><th>Client Amount</th><th>Waived</th><th>Settlement</th><th>Notes</th></tr></thead>
+        <tbody>${tlRows}</tbody></table></div>
+    </div>
+    <div class="card">
+      <h3><span>Notes</span><span class="plus" onclick="focusNoteBox()" title="Add a note">+</span></h3>
+      <div id="noteList">${notesHtml}</div>
+      <div class="note-form"><textarea id="noteBox" placeholder="Add a note…"></textarea><button class="btn" style="align-self:flex-end;" onclick="addNote()">Add note</button></div>
+      <div class="status-line" id="profileStatus"></div>
+    </div>`;
+}
+function focusNoteBox(){ const b=document.getElementById('noteBox'); if(b) b.focus(); }
+function startProfileEdit(){ profileEditing=true; renderProfile(); }
+function cancelProfileEdit(){ profileEditing=false; renderProfile(); }
+function profileStatus(msg, ok){ const el=document.getElementById('profileStatus'); if(el){ el.textContent=msg; el.className='status-line '+(ok?'ok':'err'); } }
+
+async function persistClient(key, patch){
+  const c=clients[key]; if(!c) return;
+  const merged=Object.assign({}, c, patch); delete merged._unsaved;
+  // If the client ID was added/changed, move the doc to the ID-keyed slot.
+  const newKey=clientKeyFor(merged);
+  try{
+    await db.collection('clients').doc(newKey).set(merged, {merge:true});
+    if(newKey!==key && clientDocIds[key]) await db.collection('clients').doc(key).delete();
+    clients[newKey]=merged; if(newKey!==key) delete clients[key];
+    openProfileKey=newKey;
+  }catch(e){ profileStatus('Save failed: '+e.message,false); throw e; }
+}
+async function saveProfile(){
+  const c=clients[openProfileKey]; if(!c) return;
+  const patch={};
+  PROFILE_FIELDS.forEach(([k])=>{ const el=document.getElementById('pf_'+k); if(el) patch[k]=el.value.trim(); });
+  if(!patch.name){ profileStatus('Name is required.',false); return; }
+  patch.client_id=patch.client_id||null;
+  const oldName=c.name, oldId=c.client_id;
+  try{
+    await persistClient(openProfileKey, patch);
+    // Keep the tradeline rows in step if name / ID / email / state changed.
+    const tlPatch={};
+    if(patch.name!==oldName) tlPatch.name=patch.name;
+    if(patch.client_id!==oldId) tlPatch.client_id=patch.client_id;
+    if(patch.email) tlPatch.email=patch.email;
+    if(patch.state) tlPatch.state=patch.state;
+    if(Object.keys(tlPatch).length){
+      const batch=db.batch(); let n=0;
+      rows.forEach((r,i)=>{ if((oldId && r.client_id===oldId) || normName(r.name)===normName(oldName)){ batch.update(db.collection('tradelines').doc(rowIds[i]), tlPatch); n++; } });
+      if(n) await batch.commit();
+    }
+    profileEditing=false; renderProfile(); profileStatus('Saved.',true);
+  }catch(e){}
+}
+async function logCall(){
+  const c=clients[openProfileKey]; if(!c) return;
+  try{ await persistClient(openProfileKey,{callCount:(c.callCount||0)+1,lastCallDate:todayISO()}); renderProfile(); profileStatus('Call logged for today.',true); }catch(e){}
+}
+async function addNote(){
+  const c=clients[openProfileKey]; if(!c) return;
+  const box=document.getElementById('noteBox'); const text=box.value.trim(); if(!text){ box.focus(); return; }
+  const by=(auth.currentUser&&auth.currentUser.email)||'';
+  const note={text, at:new Date().toISOString(), by};
+  try{ await persistClient(openProfileKey,{notes:[...(c.notes||[]),note]}); renderProfile(); }catch(e){}
+}
+async function deleteNote(at){
+  const c=clients[openProfileKey]; if(!c) return;
+  if(!confirm('Delete this note?')) return;
+  try{ await persistClient(openProfileKey,{notes:(c.notes||[]).filter(n=>n.at!==at)}); renderProfile(); }catch(e){}
+}
+
+let rows = [], rowIds = [], addFormLines = [];
+let filterMissing = false;
+let filterVT = null, filterStuck = false, funnelFilter = null, unsubscribe = null;
+
+function todayISO(){ return new Date().toISOString().slice(0,10); }
+function docIdFor(r){ return (r.name+'__'+r.creditor+'__'+r.instance).replace(/[^a-zA-Z0-9_]/g,'_'); }
+function daysSince(d){ return d ? Math.floor((Date.now()-new Date(d).getTime())/86400000) : null; }
+function fmtMoney(n){ return n==null||n==='' ? '—' : '$'+Number(n).toLocaleString('en-US',{minimumFractionDigits:0,maximumFractionDigits:0}); }
+function isLost(r){ return LOST_STAGES.includes(r.stage); }
+
+auth.onAuthStateChanged(u=>{
+  if(u){
+    document.getElementById('loginScreen').style.display='none';
+    document.getElementById('appScreen').style.display='block';
+    document.getElementById('currentUserEmail').textContent=u.email;
+    checkOrigin();
+    startListening();
+    startClientListener();
+  } else {
+    document.getElementById('loginScreen').style.display='flex';
+    document.getElementById('appScreen').style.display='none';
+    if(unsubscribe){unsubscribe();unsubscribe=null;}
+    if(unsubClients){unsubClients();unsubClients=null;}
+  }
+});
+function doSignIn(){
+  const e=document.getElementById('loginEmail').value.trim(), p=document.getElementById('loginPassword').value;
+  document.getElementById('loginError').textContent='';
+  auth.signInWithEmailAndPassword(e,p).catch(err=>{document.getElementById('loginError').textContent=err.message;});
+}
+function doSignOut(){ auth.signOut(); }
+
+async function startListening(){
+  const marker = await db.collection('meta').doc('seedStatus_v3').get();
+  if(!marker.exists || !marker.data().imported){
+    const batch = db.batch();
+    SEED.forEach(r=>batch.set(db.collection('tradelines').doc(docIdFor(r)), r));
+    batch.set(db.collection('meta').doc('seedStatus_v3'), {imported:true, importedAt:new Date().toISOString()});
+    await batch.commit();
+  }
+  unsubscribe = db.collection('tradelines').onSnapshot(snap=>{
+    rows=[]; rowIds=[];
+    snap.forEach(d=>{ const data=d.data(); normalize(data); rows.push(data); rowIds.push(d.id); });
+    render(); renderClients(); renderPayouts(); renderLost(); renderForecastTab();
+  }, err=>showErr('Live sync error: '+err.message));
+}
+function normalize(r){
+  if(r.violationType===undefined) r.violationType='FDCPA';
+  if(r.originalDebt===undefined) r.originalDebt=null;
+  if(r.debtWaived===undefined) r.debtWaived=null;
+  if(r.referralFee===undefined) r.referralFee=null;
+  if(r.notes===undefined) r.notes='';
+  if(r.partnerFirm===undefined) r.partnerFirm='Harbor Law Group';
+  if(r.stageDate===undefined) r.stageDate=r.sentDate||todayISO();
+  if(r.stage==='Sent to partner') r.stage='Sent to Partner';
+  if(r.creditor==='First Pioneer Bank') r.creditor='First Pioneer'; // display only — the saved record isn't changed
+}
+function showErr(msg){
+  const el=document.getElementById('globalStatus');
+  el.style.display='block'; el.className='status-line err';
+  el.style.background='rgba(193,88,74,0.14)';
+  el.style.border='1px solid #C1584A';
+  el.style.borderRadius='6px';
+  el.style.padding='10px 14px';
+  el.style.fontSize='12.5px';
+  el.textContent=msg;
+}
+
+// Detects the most common cause of "my change reverts back": the file was opened
+// directly from disk (file://) instead of being served over http(s). Firebase Auth
+// can't issue a valid session from a file:// origin, so reads work off cache but
+// every write is rejected by the server and rolled back.
+// Turns Firestore's terse permission errors into something actionable.
+function saveErrMsg(e){
+  const m = (e && e.message) || String(e);
+  if(/permission|insufficient|unauthenticated/i.test(m)){
+    return 'Could not save — the database rejected the change. If you opened this file directly '
+      + 'from disk, that is why: it must be served over http(s). Otherwise check that you are still signed in.';
+  }
+  return 'Save failed: ' + m;
+}
+
+function checkOrigin(){
+  if(location.protocol === 'file:'){
+    showErr('Heads up: this page was opened directly from a file, so saving will not work — '
+      + 'every change will appear briefly and then revert. It needs to be served over http(s). '
+      + 'Deploy it to Firebase Hosting (or run it from a local server) and it will save normally.');
+  }
+}
+
+async function updateField(idx, field, value){
+  try{ await db.collection('tradelines').doc(rowIds[idx]).update({[field]:value}); }
+  catch(e){ showErr(saveErrMsg(e)); }
+}
+async function updateStage(idx, value){
+  const r = rows[idx];
+  const updates = { stage:value, stageDate:todayISO() };
+  const hist = (r.stageHistory||[]).slice();
+  hist.push({stage:value, date:todayISO()});
+  updates.stageHistory = hist;
+  if(value==='Demand Letter Sent' && !r.demandLetterDate) updates.demandLetterDate=todayISO();
+  if(value==='Settlement Signed' && !r.settlementSignedDate) updates.settlementSignedDate=todayISO();
+  if(value==='Paid' && !r.paidDate) updates.paidDate=todayISO();
+  try{ await db.collection('tradelines').doc(rowIds[idx]).update(updates); }
+  catch(e){ showErr(saveErrMsg(e)); }
+}
+function updateNum(idx, field, v){ updateField(idx, field, v===''?null:parseFloat(v)); }
+
+function getKnownFirms(){
+  const set = new Set(rows.map(r=>r.partnerFirm).filter(Boolean));
+  set.add('Harbor Law Group');
+  return [...set].sort();
+}
+async function updateFirm(idx, value){
+  if(value === '__new__'){
+    const name = prompt('New partner firm name:');
+    if(!name || !name.trim()){ render(); return; } // revert the select back to its real value
+    value = name.trim();
+  }
+  await updateField(idx, 'partnerFirm', value);
+}
+
+function stageClass(s){
+  if(LOST_STAGES.includes(s)) return 'st-declined';
+  if(s==='Sent to Partner') return 'st-sent';
+  if(s==='Paid') return 'st-final';
+  if(s==='Approved') return 'st-approved';
+  return 'st-progress';
+}
+function stageAging(r){
+  const d = daysSince(r.stageDate);
+  if(d===null) return null;
+  let cls='aging-ok';
+  if(d>30) cls='aging-late'; else if(d>=14) cls='aging-warn';
+  return {days:d, cls, label:d+'d'};
+}
+// Total elapsed time since the file was first sent, regardless of how many stages
+// it's passed through since. Different question than stageAging: "how long has this
+// whole case taken" vs "how long has it sat where it is right now."
+function totalDaysInPipeline(r){
+  const firstDate = (r.stageHistory && r.stageHistory.length) ? r.stageHistory[0].date : r.sentDate;
+  const d = daysSince(firstDate);
+  if(d===null) return null;
+  return { days: d, label: d+'d total' };
+}
+function paymentAging(r){
+  if(!r.settlementSignedDate || r.stage==='Paid') return null;
+  const d = daysSince(r.settlementSignedDate);
+  let cls='aging-ok', label=d+'d / 45';
+  if(d>45){ cls='aging-late'; label=d+'d — overdue'; }
+  else if(d>=35) cls='aging-warn';
+  return {days:d, cls, label};
+}
+
+function setVT(v){ filterVT=v; render(); }
+function toggleStuck(){ filterStuck=!filterStuck; render(); }
+
+function renderKPIs(){
+  const live = rows.filter(r=>!isLost(r));
+  const lost = rows.filter(isLost);
+  const stuck = live.filter(r=>{const a=stageAging(r); return a && a.days>=14;});
+  const waived = rows.reduce((s,r)=>s+(r.debtWaived||0),0);
+  const fees = rows.reduce((s,r)=>s+(r.referralFee||0),0);
+  const paid = rows.filter(r=>r.stage==='Paid').length;
+  const k=[['Live Tradelines',live.length,''],['Lost',lost.length,'red'],
+    ['Stuck 14+ Days',stuck.length,stuck.length?'gold':''],['Paid',paid,'green'],
+    ['Debt Waived',fmtMoney(waived),'green'],['Settlement Amount',fmtMoney(fees),'gold']];
+  document.getElementById('kpiStrip').innerHTML=k.map(([l,v,c])=>
+    `<div class="kpi"><div class="label">${l}</div><div class="value ${c}">${v}</div></div>`).join('');
+}
+
+let expandedClients = new Set();
+function toggleClientExpand(name){
+  if(expandedClients.has(name)) expandedClients.delete(name);
+  else expandedClients.add(name);
+  render();
+}
+
+function detailRowHTML(r, i, indent){
+  const opts=ALL_STAGES.map(s=>`<option value="${s}" ${r.stage===s?'selected':''}>${s}</option>`).join('');
+  const a=stageAging(r);
+  const t=totalDaysInPipeline(r);
+  const firmOpts=getKnownFirms().map(f=>`<option value="${f}" ${r.partnerFirm===f?'selected':''}>${f}</option>`).join('')
+    + `<option value="__new__">+ Add new firm...</option>`;
+  return `<tr class="${indent?'detail-row':''}">
+    <td><div class="name">${indent?'':nameLink(r.name,r.client_id)}</div><div class="subtext">${r.client_id||'—'}</div></td>
+    <td><span class="vt-badge">${r.violationType}</span></td>
+    <td><select class="firm-select" onchange="updateFirm(${i},this.value)">${firmOpts}</select></td>
+    <td>${r.creditor}</td><td class="subtext">#${r.instance}</td><td>${r.state||'—'}</td>
+    <td><select class="${stageClass(r.stage)}" onchange="updateStage(${i},this.value)">${opts}</select></td>
+    <td>${a?`<span class="aging-chip ${a.cls}">${a.label}</span>`:'—'}</td>
+    <td class="subtext">${t?t.label:'—'}</td>
+    <td><input class="inline" type="number" value="${r.originalDebt==null?'':r.originalDebt}" onchange="updateNum(${i},'originalDebt',this.value)" placeholder="0"></td>
+    <td><input class="inline" type="number" value="${r.debtWaived==null?'':r.debtWaived}" onchange="updateNum(${i},'debtWaived',this.value)" placeholder="0"></td>
+    <td><input class="inline" type="number" value="${r.referralFee==null?'':r.referralFee}" onchange="updateNum(${i},'referralFee',this.value)" placeholder="0"></td>
+    <td><input class="inline notes" value="${(r.notes||'').replace(/"/g,'&quot;')}" onchange="updateField(${i},'notes',this.value)" placeholder="..."></td>
+    <td><span class="row-delete" title="Delete this tradeline" onclick="deleteTradeline(${i})">✕</span></td>
+  </tr>`;
+}
+
+async function deleteTradeline(idx){
+  const r = rows[idx];
+  if(!r) return;
+  const ok = confirm(`Delete this tradeline?\n\nClient: ${r.name}\nCreditor: ${r.creditor} #${r.instance}\nStage: ${r.stage}\n\nThis can't be undone.`);
+  if(!ok) return;
+  try{ await db.collection('tradelines').doc(rowIds[idx]).delete(); }
+  catch(e){ alert('Delete failed: '+e.message); }
+}
+
+
+/* ---------- Stage counts + forecasting ---------- */
+function stageIdx(s){ return STAGES.indexOf(s); }
+function reachedStage(r, s){
+  const idx=stageIdx(s);
+  if(stageIdx(r.stage)>=idx) return true;
+  return (r.stageHistory||[]).some(h=>h.stage===s || stageIdx(h.stage)>=idx);
+}
+function vtMatch(r){ return !filterVT || r.violationType===filterVT; }
+function lsGet(k,d){ try{ const v=localStorage.getItem(k); return v==null?d:v; }catch(e){ return d; } }
+function lsSet(k,v){ try{ localStorage.setItem(k,v); }catch(e){} }
+
+/* One partner fee per client + creditor. Two tradelines with the same creditor for the same client = one fee. */
+function feeKey(r){ return normName(r.name)+'|'+r.creditor; }
+// Default close rates by stage (share of fee files at that stage expected to pay). Editable on the Forecast tab.
+const DEFAULT_RATES={"Sent to Partner":30,"Approved":30,"Retainer Sent":35,"Retainer Signed":40,"Demand Letter Sent":50,
+  "Offer Received":60,"Offer Sent to Client":70,"Client Accepted":85,"Settlement Sent":90,"Settlement Signed":95,"Awaiting Payment":97};
+// Fallback days to Paid when there isn't enough history yet.
+const DEFAULT_DAYS={"Sent to Partner":60,"Approved":55,"Retainer Sent":45,"Retainer Signed":36,"Demand Letter Sent":30,
+  "Offer Received":25,"Offer Sent to Client":22,"Client Accepted":17,"Settlement Sent":15,"Settlement Signed":15,"Awaiting Payment":15};
+function rateFor(s){ return parseFloat(lsGet('fc_rate2_'+s, DEFAULT_RATES[s]==null?50:DEFAULT_RATES[s]))/100; }
+function resetRates(){ STAGES.forEach(s=>{ try{ localStorage.removeItem('fc_rate2_'+s); }catch(e){} }); render(); }
+function enteredFees(){ return rows.filter(r=>vtMatch(r)&&r.referralFee>0).map(r=>r.referralFee); }
+function avgFee(){
+  const v=enteredFees(); const hist=v.length?Math.round(v.reduce((a,b)=>a+b,0)/v.length):2000;
+  return {val:parseFloat(lsGet('fc_avgfee', hist))||0, hist, n:v.length};
+}
+// Build fee files: {key,name,creditor,stage,rows,fee,feeEntered,stageDate}
+function buildFeeFiles(){
+  const by={};
+  rows.forEach(r=>{ if(!vtMatch(r)) return; (by[feeKey(r)]=by[feeKey(r)]||[]).push(r); });
+  const avg=avgFee().val;
+  return Object.entries(by).map(([key,rs])=>{
+    let stage, rep;
+    const paid=rs.filter(r=>r.stage==='Paid'), live=rs.filter(r=>!isLost(r));
+    if(paid.length){ stage='Paid'; rep=paid[0]; }
+    else if(live.length){ rep=live.reduce((a,b)=>stageIdx(b.stage)>stageIdx(a.stage)?b:a); stage=rep.stage; }
+    else { stage='Lost'; rep=rs[0]; }
+    const fees=rs.map(r=>r.referralFee).filter(f=>f>0);
+    return {key,name:rep.name,client_id:rep.client_id,creditor:rep.creditor,stage,rows:rs,rep,
+      fee:fees.length?Math.max(...fees):avg, feeEntered:fees.length>0, stageDate:rep.stageDate};
+  });
+}
+function pickStage(s){
+  const sf=document.getElementById('stageFilter');
+  sf.value = (sf.value===s) ? '' : s;
+  render();
+}
+function renderStageBar(){
+  const sf=document.getElementById('stageFilter');
+  const cur=sf?sf.value:'';
+  const live=rows.filter(r=>!isLost(r) && vtMatch(r));
+  document.getElementById('stageBar').innerHTML=STAGES.map(s=>{
+    const items=live.filter(r=>r.stage===s);
+    const clients=new Set(items.map(r=>clientKeyFor(r))).size;
+    const cls=s==='Paid'?'fn-won':'';
+    return `<div class="funnel-stage ${cls} ${cur===s?'active':''}" onclick="pickStage('${s}')" title="${clients} clients">
+      <div class="fn-label">${s}</div><div class="fn-value">${items.length}</div><div class="fn-sub">${clients} client${clients===1?'':'s'}</div></div>`;
+  }).join('');
+  renderForecast(cur);
+}
+function renderForecast(s){
+  const box=document.getElementById('stageForecast');
+  if(!s){ box.innerHTML=''; return; }
+  const live=rows.filter(r=>!isLost(r) && vtMatch(r));
+  const items=live.filter(r=>r.stage===s);
+  const clients=new Set(items.map(r=>clientKeyFor(r))).size;
+  const ages=items.map(r=>daysSince(r.stageDate)||0);
+  const avgAge=ages.length?Math.round(ages.reduce((a,b)=>a+b,0)/ages.length):0;
+  const stuck=ages.filter(d=>d>=14).length;
+  const oldest=ages.length?Math.max(...ages):0;
+  const ff=buildFeeFiles().filter(f=>f.stage===s);
+  const potential=ff.reduce((t,f)=>t+f.fee,0), rate=rateFor(s), entered=ff.filter(f=>f.feeEntered).length;
+  const downstream=buildFeeFiles().filter(f=>stageIdx(f.stage)>=stageIdx(s) && f.stage!=='Paid' && f.stage!=='Lost');
+  box.innerHTML=`<div class="forecast">
+    <div class="forecast-head"><h3>${s} — ${items.length} tradeline${items.length===1?'':'s'} · ${ff.length} fee file${ff.length===1?'':'s'} · ${clients} client${clients===1?'':'s'}${filterVT?` · ${filterVT} only`:''}</h3>
+      <button class="btn ghost" onclick="pickStage('${s}')">Clear</button></div>
+    <div class="forecast-grid">
+      <div class="kpi"><div class="label">partner fees at 100%</div><div class="value gold">${fmtMoney(potential)}</div><div class="hint">${entered} of ${ff.length} have an amount entered</div></div>
+      <div class="kpi"><div class="label">Expected @ ${Math.round(rate*100)}% close</div><div class="value green">${s==='Paid'?fmtMoney(potential):fmtMoney(potential*rate)}</div><div class="hint">edit rates on the Forecast tab</div></div>
+      <div class="kpi"><div class="label">Avg days in stage</div><div class="value">${avgAge}d</div><div class="hint">oldest ${oldest}d · ${stuck} stuck 14+</div></div>
+      <div class="kpi"><div class="label">Fee files here or later</div><div class="value">${downstream.length}</div><div class="hint">unpaid, still live</div></div>
+    </div>
+  </div>`;
+}
+
+/* ================= Forecast tab ================= */
+function toggleMissing(){ filterMissing=!filterMissing; render(); }
+let _feeKeysWithFee=new Set();
+function missingFields(r){
+  if(isLost(r)) return [];
+  const m=[];
+  if(!(r.originalDebt>0)) m.push('Client amount');
+  // Settlement amount only needs to be on ONE tradeline per client+creditor.
+  if(stageIdx(r.stage)>=stageIdx('Settlement Signed') && !_feeKeysWithFee.has(feeKey(r))) m.push('Settlement amount');
+  if(r.stage==='Paid' && !(r.debtWaived>0) && !rows.some(x=>x!==r && feeKey(x)===feeKey(r) && x.debtWaived>0)) m.push('Waived');
+  if(!r.state) m.push('State');
+  if(!r.client_id) m.push('Client ID');
+  return m;
+}
+function refreshFeeKeys(){ _feeKeysWithFee=new Set(rows.filter(r=>r.referralFee>0).map(feeKey)); }
+function dayDiff(a,b){ return Math.round((new Date(b)-new Date(a))/86400000); }
+function histDate(r,s){ const h=(r.stageHistory||[]).find(x=>x.stage===s); return h?h.date:null; }
+function median(a){ if(!a.length) return null; const b=a.slice().sort((x,y)=>x-y), m=Math.floor(b.length/2); return b.length%2?b[m]:Math.round((b[m-1]+b[m])/2); }
+function pctClass(p){ return p==null?'':p>=0.6?'pct-good':p>=0.35?'pct-mid':'pct-bad'; }
+function fmtPct(p){ return p==null?'—':Math.round(p*100)+'%'; }
+
+function conversionStats(){
+  const pool=rows.filter(vtMatch);
+  return STAGES.slice(0,-1).map((s,i)=>{
+    const nxt=STAGES[i+1];
+    const reached=pool.filter(r=>reachedStage(r,s));
+    const moved=reached.filter(r=>reachedStage(r,nxt));
+    const dropped=reached.filter(r=>isLost(r) && !reachedStage(r,nxt)).length;
+    const sitting=reached.filter(r=>r.stage===s).length;
+    const days=moved.map(r=>{const a=histDate(r,s),b=histDate(r,nxt); return a&&b?dayDiff(a,b):null;}).filter(d=>d!=null&&d>=0);
+    const decided=moved.length+dropped;
+    return {from:s,to:nxt,reached:reached.length,moved:moved.length,dropped,sitting,
+      conv:decided?moved.length/decided:null, decided, avgDays:days.length?Math.round(days.reduce((a,b)=>a+b,0)/days.length):null, nDays:days.length};
+  });
+}
+// Historical close rate at the fee-file level, for reference next to the editable rate.
+function histRate(files, s){
+  const reached=files.filter(f=>(f.stage==='Paid'||f.stage==='Lost') && f.rows.some(r=>reachedStage(r,s)));
+  const paid=reached.filter(f=>f.stage==='Paid').length;
+  return {paid, lost:reached.length-paid, n:reached.length, rate:reached.length?paid/reached.length:null};
+}
+// Days from a stage to Paid: real median when 5+ paid tradelines show it, else the default table.
+function daysToPaidFrom(s){
+  if(s==='Paid') return {days:0,src:'—'};
+  const v=rows.filter(r=>vtMatch(r)&&r.stage==='Paid').map(r=>{const a=histDate(r,s),b=histDate(r,'Paid')||r.paidDate; return a&&b?dayDiff(a,b):null;}).filter(d=>d!=null&&d>0);
+  if(v.length>=5) return {days:median(v),src:'history',n:v.length};
+  return {days:DEFAULT_DAYS[s]||30,src:'default'};
+}
+function monthKey(d){ return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0'); }
+function monthLabel(k){ const [y,m]=k.split('-'); return new Date(+y,+m-1,1).toLocaleString('en-US',{month:'short'})+" '"+y.slice(2); }
+
+function renderForecastTab(){
+  if(!document.getElementById('pageForecast')) return;
+  refreshFeeKeys();
+  const files=buildFeeFiles();
+  const liveF=files.filter(f=>f.stage!=='Paid'&&f.stage!=='Lost'), paidF=files.filter(f=>f.stage==='Paid'), lostF=files.filter(f=>f.stage==='Lost');
+  const now=new Date(); now.setHours(0,0,0,0);
+  const af=avgFee();
+  const afIn=document.getElementById('avgFeeInput'); if(afIn && document.activeElement!==afIn) afIn.value=af.val;
+  document.getElementById('avgFeeNote').textContent=`Your actual average: ${fmtMoney(af.hist)} across ${af.n} entered fees.`;
+
+  /* KPIs */
+  const agreed=rows.filter(r=>vtMatch(r)&&!isLost(r)&&r.referralFee>0).reduce((t,r)=>t+r.referralFee,0);
+  const collected=paidF.reduce((t,f)=>t+(f.feeEntered?f.fee:0),0);
+  const potentialLive=liveF.reduce((t,f)=>t+f.fee,0);
+  const expectedLive=liveF.reduce((t,f)=>t+f.fee*rateFor(f.stage),0);
+  const bankable=liveF.filter(f=>stageIdx(f.stage)>=stageIdx('Client Accepted')).reduce((t,f)=>t+f.fee*rateFor(f.stage),0);
+  const feeClients=new Set(files.filter(f=>f.stage!=='Lost').map(f=>normName(f.name))).size;
+  document.getElementById('cashKpis').innerHTML=[
+    ['Agreed fees (entered)',fmtMoney(agreed),'green',`${fmtMoney(collected)} collected · ${fmtMoney(agreed-collected)} pending`],
+    ['Total potential (100%)',fmtMoney(potentialLive+collected),'gold',`live ${fmtMoney(potentialLive)} + collected`],
+    ['Realistic expected (live)',fmtMoney(expectedLive),'gold','at the close rates below'],
+    ['Bankable (Client Accepted+)',fmtMoney(bankable),'green','agreed amounts, rarely fall out'],
+    ['Fee files',`${liveF.length+paidF.length}`,'',`${liveF.length} live · ${paidF.length} paid · ${feeClients} clients · ${lostF.length} lost`]]
+    .map(([l,v,c,h])=>`<div class="kpi"><div class="label">${l}</div><div class="value ${c}">${v}</div><div class="subtext" style="font-family:var(--sans);margin-top:4px;">${h}</div></div>`).join('');
+
+  /* Stage table with editable rates */
+  let tP=0,tE=0,tF=0,tT=0;
+  const stageRows=STAGES.filter(s=>s!=='Paid').map(s=>{
+    const ff=liveF.filter(f=>f.stage===s); if(!ff.length) return '';
+    const tl=rows.filter(r=>vtMatch(r)&&r.stage===s).length;
+    const pot=ff.reduce((t,f)=>t+f.fee,0), r=rateFor(s), h=histRate(files,s);
+    tP+=pot; tE+=pot*r; tF+=ff.length; tT+=tl;
+    return `<tr><td><strong>${s}</strong></td><td>${ff.length}</td><td class="subtext">${tl}</td><td>${fmtMoney(pot)}</td>
+      <td><input class="inline" style="width:58px" type="number" min="0" max="100" value="${Math.round(r*100)}" onchange="lsSet('fc_rate2_${s}',this.value);render()"> %</td>
+      <td class="subtext">${h.n?`${fmtPct(h.rate)} <span style="opacity:.7">(${h.paid}/${h.n}${h.n<20?', thin':''})</span>`:'—'}</td>
+      <td style="color:var(--gold);font-weight:700;">${fmtMoney(pot*r)}</td></tr>`;
+  }).join('');
+  document.getElementById('rateRows').innerHTML=stageRows+
+    `<tr style="background:var(--panel-alt);"><td><strong>Total live</strong></td><td><strong>${tF}</strong></td><td class="subtext">${tT}</td><td><strong>${fmtMoney(tP)}</strong></td><td></td><td></td><td style="color:var(--gold);font-weight:700;">${fmtMoney(tE)}</td></tr>`;
+
+  /* Cash by month (fee files) */
+  const months=[]; for(let i=-3;i<=5;i++){ const d=new Date(now.getFullYear(),now.getMonth()+i,1); months.push(monthKey(d)); }
+  const curKey=monthKey(now);
+  const B={}; months.forEach(k=>B[k]={actual:0,proj:0,n:0});
+  paidF.forEach(f=>{ if(!f.feeEntered) return; const d=histDate(f.rep,'Paid')||f.rep.paidDate; if(d && B[d.slice(0,7)]) B[d.slice(0,7)].actual+=f.fee; });
+  const dtp={}; STAGES.forEach(s=>dtp[s]=daysToPaidFrom(s));
+  let overdue=0, beyond=0, credExp={}, credPot={};
+  liveF.forEach((f,i)=>{
+    const amt=f.fee*rateFor(f.stage);
+    credExp[f.creditor]=(credExp[f.creditor]||0)+amt; credPot[f.creditor]=(credPot[f.creditor]||0)+f.fee;
+    let exp=new Date((f.stageDate||todayISO())+'T00:00:00'); exp.setDate(exp.getDate()+dtp[f.stage].days);
+    if(exp<now){ overdue++; exp=new Date(now); exp.setDate(exp.getDate()+7+(i%8)*7); } // spread late files over the next ~2 months
+    const k=monthKey(exp);
+    if(B[k]){ B[k].proj+=amt; B[k].n++; } else beyond+=amt;
+  });
+  const maxV=Math.max(1,...months.map(k=>B[k].actual+B[k].proj));
+  document.getElementById('cashChart').innerHTML=`<div class="bars">${months.map(k=>{
+      const a=B[k].actual,pj=B[k].proj,tot=a+pj;
+      return `<div class="bar-col"><div class="bar-val">${tot?fmtMoney(tot):''}</div>
+        ${pj?`<div class="bar ${k===curKey?'now':'proj'}" style="height:${pj/maxV*150}px;"></div>`:''}
+        ${a?`<div class="bar actual" style="height:${a/maxV*150}px;border-radius:${pj?'0':'4px 4px 0 0'}"></div>`:''}</div>`;
+    }).join('')}</div>
+    <div class="bar-labels">${months.map(k=>`<div>${monthLabel(k)}${k===curKey?' ●':''}<span class="n">${B[k].n?B[k].n+' files':''}</span></div>`).join('')}</div>
+    <div class="legend"><span><i style="background:var(--green)"></i>partner fees actually paid</span><span><i style="background:var(--gold)"></i>Expected (at your close rates)</span></div>`;
+  const srcs=[...new Set(STAGES.filter(s=>liveF.some(f=>f.stage===s)).map(s=>dtp[s].src))];
+  document.getElementById('cashNote').innerHTML=`Each live fee file lands on its stage date + typical days to Paid from that stage (${srcs.includes('history')?'from your history where 5+ files show it, otherwise ':''}defaults like Retainer Signed → Paid ≈ 36 days). `
+    +`${overdue?`${overdue} files are past their expected date and are spread across the next 2 months. `:''}${beyond?`${fmtMoney(beyond)} lands beyond the chart window.`:''}`;
+
+  /* Conversion (tradeline level) */
+  const conv=conversionStats();
+  const worst=conv.filter(c=>c.decided>=5&&c.conv!=null).sort((a,b)=>a.conv-b.conv)[0];
+  const slowest=conv.filter(c=>c.nDays>=3).sort((a,b)=>b.avgDays-a.avgDays)[0];
+  document.getElementById('convRows').innerHTML=conv.filter(c=>c.reached).map(c=>`<tr>
+      <td><strong>${c.from}</strong> <span class="subtext">→ ${c.to}</span></td>
+      <td>${c.reached}</td><td style="color:var(--green)">${c.moved}</td><td style="color:var(--red)">${c.dropped}</td><td>${c.sitting}</td>
+      <td class="${pctClass(c.decided>=3?c.conv:null)}">${fmtPct(c.conv)}${c.decided&&c.decided<5?' <span class="subtext">(thin)</span>':''}</td>
+      <td>${c.avgDays==null?'—':c.avgDays+'d'}</td>
+      <td>${worst===c?'<span class="tag red">Biggest leak</span>':''} ${slowest===c?'<span class="tag gold">Slowest step</span>':''}</td></tr>`).join('');
+
+  /* Creditor (fee files) */
+  const creds=[...new Set(files.map(f=>f.creditor))];
+  const cs=creds.map(c=>{
+    const fs=files.filter(f=>f.creditor===c);
+    const paid=fs.filter(f=>f.stage==='Paid').length, lost=fs.filter(f=>f.stage==='Lost').length;
+    const ent=fs.filter(f=>f.feeEntered);
+    return {c,total:fs.length,live:fs.length-paid-lost,paid,lost,rate:(paid+lost)?paid/(paid+lost):null,
+      avg:ent.length?ent.reduce((t,f)=>t+f.fee,0)/ent.length:null,nFees:ent.length,
+      agreed:ent.filter(f=>f.stage!=='Lost').reduce((t,f)=>t+f.fee,0),pot:credPot[c]||0,exp:credExp[c]||0};
+  }).sort((a,b)=>b.pot-a.pot);
+  document.getElementById('credRows').innerHTML=cs.map(x=>`<tr><td class="name">${x.c}</td><td>${x.total}</td><td>${x.live}</td>
+    <td style="color:var(--green)">${x.paid}</td><td style="color:var(--red)">${x.lost}</td>
+    <td class="${pctClass(x.rate)}">${fmtPct(x.rate)}</td>
+    <td>${x.avg==null?'<span class="subtext">no data</span>':fmtMoney(x.avg)+(x.nFees<3?' <span class="subtext">(thin)</span>':'')}</td>
+    <td>${fmtMoney(x.agreed)}</td><td>${fmtMoney(x.pot)}</td><td style="color:var(--gold);font-weight:700;">${fmtMoney(x.exp)}</td></tr>`).join('')||'<tr><td colspan="10" class="empty">No data.</td></tr>';
+
+  /* Weekly flow (tradeline level) */
+  const mon=new Date(now); mon.setDate(mon.getDate()-((mon.getDay()+6)%7));
+  const weeks=[]; for(let i=7;i>=0;i--){ const d=new Date(mon); d.setDate(d.getDate()-7*i); weeks.push(d); }
+  const W=weeks.map(()=>({nw:0,fwd:0,paid:0,lost:0}));
+  const wIdx=ds=>{ const d=new Date(ds+'T00:00:00'); for(let i=weeks.length-1;i>=0;i--){ if(d>=weeks[i]) return (d<new Date(weeks[i].getTime()+7*86400000))?i:-1; } return -1; };
+  rows.filter(vtMatch).forEach(r=>{
+    (r.stageHistory||[]).forEach((e,j)=>{ const i=wIdx(e.date); if(i<0) return;
+      if(j===0 && !LOST_STAGES.includes(e.stage)) W[i].nw++;
+      else if(LOST_STAGES.includes(e.stage)) W[i].lost++;
+      else if(e.stage==='Paid'){ W[i].paid++; W[i].fwd++; }
+      else W[i].fwd++;
+    });
+  });
+  const maxF=Math.max(1,...W.map(w=>w.fwd));
+  document.getElementById('weekRows').innerHTML=weeks.map((d,i)=>`<tr>
+    <td class="subtext">${d.toLocaleDateString('en-US',{month:'short',day:'numeric'})}${i===weeks.length-1?' (this week)':''}</td>
+    <td>${W[i].nw}</td><td>${W[i].fwd}</td><td style="color:var(--green)">${W[i].paid}</td><td style="color:var(--red)">${W[i].lost}</td>
+    <td><div class="hbar" style="width:${W[i].fwd/maxF*100}%"></div></td></tr>`).reverse().join('');
+
+  /* Hygiene */
+  const live=rows.filter(r=>vtMatch(r)&&!isLost(r));
+  const cnt=f=>live.filter(r=>missingFields(r).includes(f)).length;
+  document.getElementById('hygKpis').innerHTML=[
+    ['Missing client amount',cnt('Client amount'),'red'],['Settled, no settlement $',cnt('Settlement amount'),'red'],
+    ['Paid, no waived $',cnt('Waived'),'gold'],['Missing state',cnt('State'),'gold'],['Missing client ID',cnt('Client ID'),'gold'],
+    ['Complete files',live.filter(r=>!missingFields(r).length).length+' / '+live.length,'green']]
+    .map(([l,v,c])=>`<div class="kpi"><div class="label">${l}</div><div class="value ${c}">${v}</div></div>`).join('');
+  const bad=rows.map((r,i)=>({r,i})).filter(({r})=>vtMatch(r)&&missingFields(r).some(f=>f==='Client amount'||f==='Settlement amount'))
+    .sort((a,b)=>stageIdx(b.r.stage)-stageIdx(a.r.stage));
+  document.getElementById('hygRows').innerHTML=bad.slice(0,60).map(({r,i})=>`<tr>
+    <td class="name">${nameLink(r.name,r.client_id)}</td><td>${r.creditor} <span class="subtext">#${r.instance}</span></td>
+    <td><span class="${stageClass(r.stage)}" style="font-weight:700;">${r.stage}</span></td>
+    <td class="subtext">${missingFields(r).join(', ')}</td>
+    <td><input class="inline" type="number" value="${r.originalDebt==null?'':r.originalDebt}" onchange="updateNum(${i},'originalDebt',this.value)" placeholder="0"></td>
+    <td><input class="inline" type="number" value="${r.referralFee==null?'':r.referralFee}" onchange="updateNum(${i},'referralFee',this.value)" placeholder="0"></td></tr>`).join('')
+    + (bad.length>60?`<tr><td colspan="6" class="subtext" style="text-align:center;">+ ${bad.length-60} more — use the "Missing $" chip on Pipeline to see them all</td></tr>`:'')
+    || '<tr><td colspan="6" class="empty">Every file has its amounts. Clean.</td></tr>';
+}
+
+function render(){
+  refreshFeeKeys();
+  renderKPIs();
+  renderStageBar();
+  renderForecastTab();
+  const sf=document.getElementById('stageFilter');
+  if(!sf.options.length){
+    sf.innerHTML='<option value="">All Stages</option>'+STAGES.map(s=>`<option value="${s}">${s}</option>`).join('');
+  }
+  ['vtAll','vtFDCPA','vtFCRA','vtTCPA'].forEach(id=>document.getElementById(id).classList.remove('vt-active'));
+  document.getElementById(filterVT?('vt'+filterVT):'vtAll').classList.add('vt-active');
+  document.getElementById('chipStuck').classList.toggle('active', filterStuck);
+  document.getElementById('chipMissing').classList.toggle('active', filterMissing);
+
+  const q=document.getElementById('searchBox').value.trim().toLowerCase();
+  const stageF=sf.value;
+  const filtered=rows.map((r,i)=>({r,i})).filter(({r})=>{
+    if(isLost(r)) return false;
+    if(stageF && r.stage!==stageF) return false;
+    if(filterVT && r.violationType!==filterVT) return false;
+    if(filterStuck){const a=stageAging(r); if(!a||a.days<14) return false;}
+    if(filterMissing && missingFields(r).length===0) return false;
+    if(q && !r.name.toLowerCase().includes(q)) return false;
+    return true;
+  });
+
+  if(!filtered.length){ document.getElementById('rows').innerHTML='<tr><td colspan="14" class="empty">No tradelines match.</td></tr>'; return; }
+
+  const byClient={};
+  filtered.forEach(item=>{ (byClient[item.r.name]=byClient[item.r.name]||[]).push(item); });
+
+  const clientNames=Object.keys(byClient).sort((a,b)=>{
+    const maxDays=name=>Math.max(...byClient[name].map(x=>{const ag=stageAging(x.r); return ag?ag.days:0;}));
+    return maxDays(b)-maxDays(a) || a.localeCompare(b);
+  });
+
+  let html='';
+  clientNames.forEach(name=>{
+    const items=byClient[name];
+    if(items.length===1){
+      html+=detailRowHTML(items[0].r, items[0].i, false);
+      return;
+    }
+    // Earliest-stage-wins: the collapsed summary reflects whichever tradeline is furthest
+    // behind, not furthest along — that's the work still outstanding on this client.
+    let earliest=items[0].r.stage, earliestIdx=STAGES.indexOf(earliest);
+    items.forEach(it=>{ const idx=STAGES.indexOf(it.r.stage); if(idx>=0 && (earliestIdx<0||idx<earliestIdx)){earliestIdx=idx; earliest=it.r.stage;} });
+    const repItem=items.find(it=>it.r.stage===earliest)||items[0];
+    const od=items.reduce((s,it)=>s+(it.r.originalDebt||0),0);
+    const dw=items.reduce((s,it)=>s+(it.r.debtWaived||0),0);
+    const fe=items.reduce((s,it)=>s+(it.r.referralFee||0),0);
+    const vts=[...new Set(items.map(it=>it.r.violationType))];
+    const firms=[...new Set(items.map(it=>it.r.partnerFirm||'—'))];
+    const a=stageAging(repItem.r);
+    const t=totalDaysInPipeline(repItem.r);
+    const expanded=expandedClients.has(name);
+    const safeName=name.replace(/'/g,"\\'");
+
+    html+=`<tr class="client-row">
+      <td class="client-toggle" onclick="toggleClientExpand('${safeName}')"><div class="name"><span class="chevron">${expanded?'▾':'▸'}</span>${nameLink(name, repItem.r.client_id)}</div><div class="subtext">${items.length} tradelines</div></td>
+      <td><span class="vt-badge">${vts.length>1?'Mixed':vts[0]}</span></td>
+      <td><span class="firm-badge">${firms.length>1?'Mixed':firms[0]}</span></td>
+      <td class="subtext">—</td><td class="subtext">—</td><td>${repItem.r.state||'—'}</td>
+      <td><span class="${stageClass(earliest)} summary-value" style="font-weight:700;">${earliest}</span></td>
+      <td>${a?`<span class="aging-chip ${a.cls}">${a.label}</span>`:'—'}</td>
+      <td class="subtext">${t?t.label:'—'}</td>
+      <td class="summary-value">${fmtMoney(od)}</td><td class="summary-value">${fmtMoney(dw)}</td><td class="summary-value">${fmtMoney(fe)}</td>
+      <td class="subtext">—</td>
+      <td></td>
+    </tr>`;
+    if(expanded){
+      items.forEach(it=>{ html+=detailRowHTML(it.r, it.i, true); });
+    }
+  });
+  document.getElementById('rows').innerHTML=html;
+}
+
+function renderClients(){
+  const byClient={};
+  rows.forEach(r=>{ (byClient[r.name]=byClient[r.name]||[]).push(r); });
+  const names=Object.keys(byClient).sort();
+
+  const totalClients = names.length;
+  const clientsWithLiveWork = names.filter(n=>byClient[n].some(r=>!isLost(r))).length;
+  const clientsFullyLost = names.filter(n=>byClient[n].every(isLost)).length;
+  const singleTradeline = names.filter(n=>byClient[n].length===1).length;
+  const multiTradeline = totalClients - singleTradeline;
+  const kpis=[['Total Clients',totalClients,''],['With Live Work',clientsWithLiveWork,'green'],
+    ['Fully Lost',clientsFullyLost,clientsFullyLost?'red':''],['Multi-Tradeline Clients',multiTradeline,'gold']];
+  document.getElementById('clientKpis').innerHTML=kpis.map(([l,v,c])=>
+    `<div class="kpi"><div class="label">${l}</div><div class="value ${c}">${v}</div></div>`).join('');
+
+  document.getElementById('clientRows').innerHTML=names.map(n=>{
+    const rs=byClient[n];
+    const live=rs.filter(r=>!isLost(r)), lost=rs.filter(isLost);
+    const stages=[...new Set(live.map(r=>r.stage))].join(', ')||'—';
+    const od=rs.reduce((s,r)=>s+(r.originalDebt||0),0);
+    const dw=rs.reduce((s,r)=>s+(r.debtWaived||0),0);
+    const fe=rs.reduce((s,r)=>s+(r.referralFee||0),0);
+    return `<tr><td class="name">${nameLink(n, rs[0].client_id)}<div class="subtext">${rs[0].client_id||'—'}</div></td><td class="subtext">${rs[0].email||'—'}</td>
+      <td>${rs[0].state||'—'}</td><td>${rs.length}</td>
+      <td style="color:var(--green)">${live.length}</td><td style="color:var(--red)">${lost.length}</td>
+      <td class="subtext">${stages}</td><td>${fmtMoney(od)}</td><td>${fmtMoney(dw)}</td><td>${fmtMoney(fe)}</td></tr>`;
+  }).join('') || '<tr><td colspan="10" class="empty">No clients.</td></tr>';
+}
+
+function setFunnelFilter(k){ funnelFilter = funnelFilter===k?null:k; renderPayouts(); }
+function renderPayouts(){
+  const live=rows.filter(r=>!isLost(r));
+  document.getElementById('funnelTotal').textContent=live.length;
+  document.getElementById('funnelBar').innerHTML=STAGES.map(s=>{
+    const n=live.filter(r=>r.stage===s).length;
+    const cls=s==='Paid'?'fn-won':'';
+    return `<div class="funnel-stage ${cls} ${funnelFilter===s?'active':''}" onclick="setFunnelFilter('${s}')">
+      <div class="fn-label">${s}</div><div class="fn-value">${n}</div></div>`;
+  }).join('');
+
+  const settled=rows.filter(r=>r.settlementSignedDate||r.stage==='Paid');
+  const paidRows=rows.filter(r=>r.stage==='Paid');
+  const totalWaived=rows.reduce((s,r)=>s+(r.debtWaived||0),0);
+  const feesPaid=paidRows.reduce((s,r)=>s+(r.referralFee||0),0);
+  const feesPending=rows.filter(r=>r.stage!=='Paid'&&!isLost(r)).reduce((s,r)=>s+(r.referralFee||0),0);
+  const overdue=rows.filter(r=>{const p=paymentAging(r); return p&&p.days>45;}).length;
+  const k=[['Total Debt Waived',fmtMoney(totalWaived),'green'],
+    ['Settled',settled.length,'green'],['Paid',paidRows.length,'green'],
+    ['Awaiting Payment',settled.length-paidRows.length,'gold'],['Payment Overdue',overdue,overdue?'red':''],
+    ['Settlement Amount Collected',fmtMoney(feesPaid),'green'],['Settlement Amount Pending',fmtMoney(feesPending),'gold']];
+  document.getElementById('payoutKpis').style.gridTemplateColumns='repeat(7,1fr)';
+  document.getElementById('payoutKpis').innerHTML=k.map(([l,v,c])=>
+    `<div class="kpi"><div class="label">${l}</div><div class="value ${c}">${v}</div></div>`).join('');
+
+  const sec=document.getElementById('followupSection');
+  if(funnelFilter){
+    sec.style.display='block';
+    const l=live.filter(r=>r.stage===funnelFilter).sort((a,b)=>(daysSince(b.stageDate)||0)-(daysSince(a.stageDate)||0));
+    document.getElementById('followupTitle').textContent=`${funnelFilter} — ${l.length} for follow-up`;
+    document.getElementById('followupRows').innerHTML=l.map(r=>{
+      const a=stageAging(r);
+      return `<tr><td class="name">${nameLink(r.name,r.client_id)}</td><td class="subtext">${r.email||'—'}</td>
+        <td>${r.creditor}</td><td><span class="vt-badge">${r.violationType}</span></td>
+        <td>${r.state||'—'}</td><td>${a?`<span class="aging-chip ${a.cls}">${a.label}</span>`:'—'}</td>
+        <td class="subtext">${r.notes||'—'}</td></tr>`;
+    }).join('') || '<tr><td colspan="7" class="empty">Nothing here.</td></tr>';
+  } else sec.style.display='none';
+
+  const rel=settled.sort((a,b)=>a.name.localeCompare(b.name));
+  document.getElementById('payoutRows').innerHTML=rel.map(r=>{
+    const p=paymentAging(r);
+    return `<tr><td class="name">${nameLink(r.name,r.client_id)}</td><td>${r.creditor}</td><td>${r.stage}</td>
+      <td>${fmtMoney(r.debtWaived)}</td><td>${fmtMoney(r.referralFee)}</td>
+      <td class="subtext">${r.settlementSignedDate||'—'}</td>
+      <td>${p?`<span class="aging-chip ${p.cls}">${p.label}</span>`:(r.stage==='Paid'?'<span class="aging-chip aging-ok">Paid</span>':'—')}</td></tr>`;
+  }).join('') || '<tr><td colspan="7" class="empty">Nothing settled yet.</td></tr>';
+}
+
+function renderLost(){
+  const lost=rows.filter(isLost);
+  const totalDebt=lost.reduce((s,r)=>s+(r.originalDebt||0),0);
+  const declined=lost.filter(r=>r.stage==='Declined').length;
+  const noOffer=lost.filter(r=>r.stage==='No Offer').length;
+  const clients=new Set(lost.map(r=>r.name)).size;
+  const k=[['Lost Tradelines',lost.length,'red'],['Declined by Partner',declined,'red'],
+    ['No Offer',noOffer,'red'],['Clients Affected',clients,''],['Total Debt Lost',fmtMoney(totalDebt),'red'],
+    ['Avg Debt',fmtMoney(lost.length?Math.round(totalDebt/lost.length):0),'']];
+  document.getElementById('lostKpis').innerHTML=k.map(([l,v,c])=>
+    `<div class="kpi"><div class="label">${l}</div><div class="value ${c}">${v}</div></div>`).join('');
+
+  const byCred={};
+  lost.forEach(r=>{ byCred[r.creditor]=byCred[r.creditor]||{n:0,d:0}; byCred[r.creditor].n++; byCred[r.creditor].d+=(r.originalDebt||0); });
+  document.getElementById('lostByCreditor').innerHTML=Object.entries(byCred).sort((a,b)=>b[1].n-a[1].n)
+    .map(([c,v])=>`<tr><td>${c}</td><td>${v.n}</td><td>${fmtMoney(v.d)}</td></tr>`).join('') || '<tr><td colspan="3" class="empty">None.</td></tr>';
+
+  const bySt={};
+  lost.forEach(r=>{ const s=r.state||'—'; bySt[s]=bySt[s]||{n:0,d:0}; bySt[s].n++; bySt[s].d+=(r.originalDebt||0); });
+  document.getElementById('lostByState').innerHTML=Object.entries(bySt).sort((a,b)=>b[1].n-a[1].n)
+    .map(([s,v])=>`<tr><td>${s}</td><td>${v.n}</td><td>${fmtMoney(v.d)}</td></tr>`).join('') || '<tr><td colspan="3" class="empty">None.</td></tr>';
+
+  const lq=((document.getElementById('lostSearch')||{}).value||'').toLowerCase().trim();
+  const shown=lost.filter(r=>!lq || r.name.toLowerCase().includes(lq) || (r.creditor||'').toLowerCase().includes(lq));
+  document.getElementById('lostRows').innerHTML=shown.sort((a,b)=>a.name.localeCompare(b.name)).map(r=>{
+    const idx=rows.indexOf(r);
+    const opts=ALL_STAGES.map(s=>`<option value="${s}" ${r.stage===s?'selected':''}>${s}</option>`).join('');
+    return `<tr><td class="name">${nameLink(r.name,r.client_id)}</td><td><span class="vt-badge">${r.violationType}</span></td>
+      <td>${r.creditor}</td><td>${r.state||'—'}</td><td><select class="${stageClass(r.stage)}" onchange="updateStage(${idx},this.value)">${opts}</select></td>
+      <td><input class="inline" type="number" value="${r.originalDebt==null?'':r.originalDebt}" onchange="updateNum(${idx},'originalDebt',this.value)" placeholder="0"></td>
+      <td class="subtext">${r.notes||'—'}</td></tr>`;
+  }).join('') || '<tr><td colspan="7" class="empty">Nothing lost.</td></tr>';
+}
+
+function switchTab(n){
+  ['pipeline','clients','payouts','lost','forecast'].forEach(t=>{
+    document.getElementById('tab'+t.charAt(0).toUpperCase()+t.slice(1)).classList.toggle('active', t===n);
+    document.getElementById('page'+t.charAt(0).toUpperCase()+t.slice(1)).classList.toggle('active', t===n);
+  });
+}
+
+function exportData(){
+  const blob=new Blob([JSON.stringify(rows,null,2)],{type:'application/json'});
+  const u=URL.createObjectURL(blob), a=document.createElement('a');
+  a.href=u; a.download=`ua-tracker-backup-${todayISO()}.json`;
+  document.body.appendChild(a); a.click(); document.body.removeChild(a); URL.revokeObjectURL(u);
+}
+
+function openAddModal(){
+  addFormLines=[];
+  ['addName','addEmail','addState'].forEach(i=>document.getElementById(i).value='');
+  document.getElementById('addStatus').textContent='';
+  renderAddFormRows();
+  document.getElementById('addBackdrop').classList.add('open');
+}
+function closeAddModal(){ document.getElementById('addBackdrop').classList.remove('open'); }
+function addTradelineToForm(){
+  addFormLines.push({creditor:document.getElementById('addCreditor').value, debt:document.getElementById('addDebt').value});
+  document.getElementById('addDebt').value='';
+  renderAddFormRows();
+}
+function removeAddFormLine(i){ addFormLines.splice(i,1); renderAddFormRows(); }
+function renderAddFormRows(){
+  document.getElementById('addFormRows').innerHTML='<tr><th>Creditor</th><th>Debt</th><th></th></tr>'+
+    addFormLines.map((l,i)=>`<tr><td>${l.creditor}</td><td>${l.debt?'$'+l.debt:'—'}</td><td><span class="rm" onclick="removeAddFormLine(${i})">remove</span></td></tr>`).join('');
+}
+async function submitAddClient(){
+  const name=document.getElementById('addName').value.trim();
+  const email=document.getElementById('addEmail').value.trim()||null;
+  const state=document.getElementById('addState').value.trim()||null;
+  const vt=document.getElementById('addVT').value;
+  const firm=document.getElementById('addFirm').value.trim()||'Harbor Law Group';
+  const st=document.getElementById('addStatus');
+  if(!name){ st.textContent='Name required.'; st.className='status-line err'; return; }
+  if(!addFormLines.length){ st.textContent='Add at least one tradeline.'; st.className='status-line err'; return; }
+  const counters={}, batch=db.batch(), addedIds=[];
+  addFormLines.forEach(l=>{
+    counters[l.creditor]=(counters[l.creditor]||0)+1;
+    const row={client_id:null,name,email,state,creditor:l.creditor,instance:counters[l.creditor],
+      violationType:vt,partnerFirm:firm,stage:'Sent to Partner',stageDate:todayISO(),
+      stageHistory:[{stage:'Sent to Partner',date:todayISO()}],
+      sentDate:todayISO(),demandLetterDate:null,settlementSignedDate:null,paidDate:null,
+      originalDebt:l.debt?parseFloat(l.debt):null,debtWaived:null,referralFee:null,notes:''};
+    const docId=docIdFor(row);
+    addedIds.push(docId);
+    batch.set(db.collection('tradelines').doc(docId), row);
+  });
+  const cKey=findClientKey(name,null);
+  if(!cKey){ const cdoc=Object.assign(emptyClient(name,null),{email:email||'',state:state||''}); batch.set(db.collection('clients').doc(clientKeyFor(cdoc)), cdoc, {merge:true}); }
+  try{ await batch.commit(); closeAddModal(); showUndoToast(name, addedIds); }
+  catch(e){ st.textContent='Save failed: '+e.message; st.className='status-line err'; }
+}
+
+let undoTimer=null;
+function showUndoToast(name, docIds){
+  const toast=document.getElementById('undoToast');
+  document.getElementById('undoToastMsg').textContent=`Added ${name}`;
+  toast.dataset.docIds=JSON.stringify(docIds);
+  toast.classList.add('show');
+  if(undoTimer) clearTimeout(undoTimer);
+  undoTimer=setTimeout(()=>{ toast.classList.remove('show'); }, 8000);
+}
+async function undoLastAdd(){
+  const toast=document.getElementById('undoToast');
+  const docIds=JSON.parse(toast.dataset.docIds||'[]');
+  toast.classList.remove('show');
+  if(!docIds.length) return;
+  const batch=db.batch();
+  docIds.forEach(id=>batch.delete(db.collection('tradelines').doc(id)));
+  try{ await batch.commit(); }
+  catch(e){ alert('Undo failed: '+e.message); }
+}
+/* ---------- Paste referral list — deterministic parser, no AI/network call ---------- */
+const CREDITOR_CANON = [
+  [/^(CB|CCB)\//i, "Crestview Bank"],
+  [/comenity/i, "Crestview Bank"],
+  [/midland\/(ccb|comenity)/i, "Crestview Bank"],
+  [/lvnv\/(cb|ccb)/i, "Crestview Bank"],
+  [/lvnv\/credit\s*one/i, "Northline Bank"],
+  [/^credit\s*one/i, "Northline Bank"],
+  [/^merrick/i, "Harlan Bank"],
+  [/one\s*main/i, "Keystone Lending"],
+  [/us\s*bank/i, "Union Federal"],
+  [/^amex$|american express/i, "Summit Card"],
+  [/^avant/i, "Brightway"],
+  [/^ally/i, "Alder Financial"],
+  [/first\s*premier/i, "First Pioneer"],
+];
+function canonCreditor(raw){
+  const cleaned = raw.trim();
+  for(const [re, canon] of CREDITOR_CANON){ if(re.test(cleaned)) return canon; }
+  return null;
+}
+function parseCreditorToken(token){
+  let t = token.trim();
+  if(!t) return null;
+  let note = '';
+  const noteMatch = t.match(/\(([^)]+)\)/);
+  if(noteMatch){ note = noteMatch[1]; t = t.replace(noteMatch[0], '').trim(); }
+  let debt = null;
+  if(noteMatch && /\$/.test(noteMatch[0])){
+    const debtMatch = note.match(/\$?([\d,]+)/);
+    if(debtMatch) debt = parseFloat(debtMatch[1].replace(/,/g,''));
+    note = '';
+  }
+  let count = 1;
+  const xMatch = t.match(/x\s*(\d+)\s*$/i);
+  if(xMatch){ count = parseInt(xMatch[1]); t = t.replace(xMatch[0],'').trim(); }
+  const canon = canonCreditor(t);
+  return { raw: token.trim(), canon, count, debt, note };
+}
+function parseReferralText(text){
+  const lines = text.split(/\r?\n/);
+  const clients = [];
+  let current = null;
+  const headerRe = /^\s*\d*[\):.]?\s*([A-Za-z][A-Za-z .,'\-]+?):\s*(.*)$/;
+  const emailRe = /[\w.+-]+@[\w-]+\.[\w.-]+/;
+  const phoneRe = /\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{4}/g;
+  const cityStateZipRe = /^([A-Za-z .]+),\s*([A-Z]{2}),?\s*(\d{5})/;
+  function pushCurrent(){ if(current) clients.push(current); }
+  for(let raw of lines){
+    const line = raw.trim();
+    if(!line) continue;
+    const hm = line.match(headerRe);
+    if(hm && !emailRe.test(line) && hm[2].length < 200){
+      pushCurrent();
+      let name = hm[1].trim();
+      let creditorPart = hm[2];
+      const dupPrefix = creditorPart.match(/^(\w[\w ]*?):\s*\1\b/i);
+      if(dupPrefix){ creditorPart = creditorPart.slice(dupPrefix[0].length - dupPrefix[1].length).trim(); }
+      else {
+        const labelPrefix = creditorPart.match(/^(\w[\w ]*?):\s*/);
+        if(labelPrefix) creditorPart = labelPrefix[1] + ' ' + creditorPart.slice(labelPrefix[0].length);
+      }
+      let clientNote = '';
+      const noteTag = creditorPart.match(/NOTE:\s*(.+)$/i);
+      if(noteTag){ clientNote = noteTag[1].trim(); creditorPart = creditorPart.slice(0, noteTag.index).trim(); }
+      const parenOnly = creditorPart.match(/^\(([^)]+)\)$/);
+      let tokens = [];
+      if(parenOnly){ clientNote = clientNote ? clientNote + '; ' + parenOnly[1] : parenOnly[1]; }
+      else { tokens = creditorPart.split(',').map(s=>s.trim()).filter(Boolean); }
+      current = { name, tokens, clientNote, address:'', cityStateZip:null, phones:[], email:'' };
+      continue;
+    }
+    if(!current) continue;
+    const em = line.match(emailRe);
+    if(em){ current.email = em[0]; continue; }
+    const csz = line.match(cityStateZipRe);
+    if(csz){ current.cityStateZip = { city: csz[1].trim(), state: csz[2], zip: csz[3] }; continue; }
+    const phones = line.match(phoneRe);
+    if(phones && phones.length){ current.phones.push(...phones); continue; }
+    if(!current.address) current.address = line;
+  }
+  pushCurrent();
+  return clients.map(c=>{
+    const tradelines=[], unrecognized=[];
+    c.tokens.forEach(tok=>{
+      const parsed = parseCreditorToken(tok);
+      if(!parsed) return;
+      if(!parsed.canon){ unrecognized.push(tok); return; }
+      for(let i=0;i<parsed.count;i++) tradelines.push({ creditor: parsed.canon, debt: parsed.debt, note: parsed.note });
+    });
+    return { ...c, tradelines, unrecognized };
+  });
+}
+
+let pasteParsedClients = [];
+function openPasteModal(){
+  document.getElementById('pasteText').value='';
+  document.getElementById('pasteStatus').textContent='';
+  document.getElementById('pastePreviewArea').innerHTML='';
+  document.getElementById('pasteConfirmBtn').style.display='none';
+  pasteParsedClients=[];
+  document.getElementById('pasteBackdrop').classList.add('open');
+}
+function closePasteModal(){ document.getElementById('pasteBackdrop').classList.remove('open'); }
+
+function runPasteParse(){
+  const text=document.getElementById('pasteText').value;
+  const statusEl=document.getElementById('pasteStatus');
+  if(!text.trim()){ statusEl.textContent='Paste some text first.'; statusEl.className='status-line err'; return; }
+  pasteParsedClients = parseReferralText(text);
+  if(!pasteParsedClients.length){
+    statusEl.textContent='Could not find any client entries in that text.'; statusEl.className='status-line err'; return;
+  }
+  const totalLines = pasteParsedClients.reduce((s,c)=>s+c.tradelines.length,0);
+  const unrecognizedCount = pasteParsedClients.reduce((s,c)=>s+c.unrecognized.length,0);
+  const existingNames = new Set(rows.map(r=>r.name.toLowerCase()));
+  const newCount = pasteParsedClients.filter(c=>!existingNames.has(c.name.toLowerCase())).length;
+  statusEl.textContent = `Found ${pasteParsedClients.length} clients, ${totalLines} tradelines (${newCount} new clients, ${pasteParsedClients.length-newCount} already in the system).`
+    + (unrecognizedCount ? ` ${unrecognizedCount} creditor mention(s) not recognized — flagged below, won't be imported.` : '');
+  statusEl.className = unrecognizedCount ? 'status-line err' : 'status-line ok';
+  renderPastePreview();
+  document.getElementById('pasteConfirmBtn').style.display='inline-block';
+}
+
+function removePasteClient(idx){ pasteParsedClients.splice(idx,1); renderPastePreview(); }
+
+function renderPastePreview(){
+  const existingNames = new Set(rows.map(r=>r.name.toLowerCase()));
+  document.getElementById('pastePreviewArea').innerHTML = `<table class="preview-table">
+    <thead><tr><th>Client</th><th>State</th><th>Email</th><th>Tradelines</th><th>Note</th><th></th></tr></thead>
+    <tbody>${pasteParsedClients.map((c,i)=>{
+      const isNew = !existingNames.has(c.name.toLowerCase());
+      const credSummary = c.tradelines.map(t=>t.creditor+(t.debt?` ($${t.debt})`:'')).join(', ') || '<span style="color:var(--red)">none parsed</span>';
+      const unrec = c.unrecognized.length ? `<div style="color:var(--red);font-size:10px;">Unrecognized: ${c.unrecognized.join(', ')}</div>` : '';
+      return `<tr>
+        <td>${c.name} ${isNew?'<span class="firm-badge" style="background:var(--green-glow);color:var(--green);">new</span>':'<span class="firm-badge">existing</span>'}</td>
+        <td>${c.cityStateZip?c.cityStateZip.state:'—'}</td>
+        <td class="subtext">${c.email||'—'}</td>
+        <td>${credSummary}${unrec}</td>
+        <td class="subtext">${c.clientNote||'—'}</td>
+        <td><span class="rm" onclick="removePasteClient(${i})">remove</span></td>
+      </tr>`;
+    }).join('')}</tbody></table>`;
+}
+
+let lastImportDocIds = [];
+let lastImportBatchId = null;
+
+async function confirmPasteImport(){
+  const firm = document.getElementById('pasteFirm').value.trim()||'Harbor Law Group';
+  const statusEl = document.getElementById('pasteStatus');
+  const byName = {};
+  rows.forEach(r=>{ (byName[r.name.toLowerCase()]=byName[r.name.toLowerCase()]||[]).push(r); });
+  const batch = db.batch();
+  const importBatchId = new Date().toISOString();
+  const docIds = [];
+  let addedTradelines=0;
+
+  pasteParsedClients.forEach(c=>{
+    const existing = byName[c.name.toLowerCase()] || [];
+    const state = existing.length ? existing[0].state : (c.cityStateZip ? c.cityStateZip.state : null);
+    const email = existing.length ? existing[0].email : (c.email || null);
+    const counters = {};
+    existing.forEach(r=>{ counters[r.creditor] = Math.max(counters[r.creditor]||0, r.instance); });
+    c.tradelines.forEach(t=>{
+      counters[t.creditor] = (counters[t.creditor]||0)+1;
+      const row = {
+        client_id: existing.length ? existing[0].client_id : null,
+        name: c.name, email, state, creditor: t.creditor, instance: counters[t.creditor],
+        violationType: 'FDCPA', partnerFirm: firm, stage:'Sent to Partner', stageDate: todayISO(),
+        stageHistory:[{stage:'Sent to Partner', date: todayISO()}],
+        sentDate: todayISO(), demandLetterDate:null, settlementSignedDate:null, paidDate:null,
+        originalDebt: t.debt || null, debtWaived:null, referralFee:null,
+        notes: [c.clientNote, t.note].filter(Boolean).join('; '),
+        importBatch: importBatchId
+      };
+      // instance always increments past whatever the client already had, so this doc id
+      // is guaranteed new — this import can never overwrite an existing tradeline.
+      const docId = docIdFor(row);
+      docIds.push(docId);
+      batch.set(db.collection('tradelines').doc(docId), row);
+      addedTradelines++;
+    });
+  });
+
+  try{
+    await batch.commit();
+    lastImportDocIds = docIds;
+    lastImportBatchId = importBatchId;
+    statusEl.innerHTML = `Added ${addedTradelines} tradelines. `
+      + `<span class="rm" onclick="undoLastImport()">Undo this import</span>`;
+    statusEl.className = 'status-line ok';
+  }catch(e){
+    statusEl.textContent = 'Import failed: ' + e.message;
+    statusEl.className = 'status-line err';
+  }
+}
+
+async function undoLastImport(){
+  if(!lastImportDocIds.length){ return; }
+  const statusEl = document.getElementById('pasteStatus');
+  const batch = db.batch();
+  lastImportDocIds.forEach(id => batch.delete(db.collection('tradelines').doc(id)));
+  try{
+    await batch.commit();
+    statusEl.textContent = `Undone — removed ${lastImportDocIds.length} tradelines from that import.`;
+    statusEl.className = 'status-line ok';
+    lastImportDocIds = [];
+    lastImportBatchId = null;
+  }catch(e){
+    statusEl.textContent = 'Undo failed: ' + e.message;
+    statusEl.className = 'status-line err';
+  }
+}
+</script>
+</body>
+</html>
+
