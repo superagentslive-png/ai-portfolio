@@ -7,7 +7,7 @@
 <meta name="description" content="Three business applications built with AI-assisted development and used daily by 23 people in legal and debt relief operations.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,600;12..96,800&family=Instrument+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,400;8..60,600;8..60,700&family=Instrument+Sans:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
   :root {
     --petrol: #0C4553;
@@ -18,7 +18,7 @@
     --marigold: #F0A91B;
     --sky: #8FD0DC;
     --muted: #4C646B;
-    --display: "Bricolage Grotesque", "Helvetica Neue", Arial, sans-serif;
+    --display: "Source Serif 4", Georgia, "Times New Roman", serif;
     --body: "Instrument Sans", "Helvetica Neue", Arial, sans-serif;
   }
   * { box-sizing: border-box; }
@@ -42,10 +42,10 @@
   .who span { color: var(--mist); }
   .hero h1 {
     font-family: var(--display);
-    font-weight: 800;
+    font-weight: 700;
     font-size: clamp(2.5rem, 7.2vw, 5.25rem);
-    line-height: .98;
-    letter-spacing: -.025em;
+    line-height: 1.04;
+    letter-spacing: -.015em;
     margin: 4.5rem 0 1.5rem;
     max-width: 17ch;
     text-wrap: balance;
@@ -74,7 +74,7 @@
   .apps { padding: 4.5rem 0 1rem; }
   .apps h2, .background h2 {
     font-family: var(--display);
-    font-weight: 800;
+    font-weight: 700;
     font-size: clamp(1.75rem, 3.6vw, 2.5rem);
     letter-spacing: -.02em;
     line-height: 1.05;
@@ -87,12 +87,14 @@
     padding: 2.25rem 0;
     border-top: 2px solid var(--petrol);
   }
-  .app h3 { font-family: var(--display); font-weight: 800; font-size: 1.75rem; line-height: 1.1; letter-spacing: -.015em; margin: 0 0 .5rem; }
+  .app h3 { font-family: var(--display); font-weight: 700; font-size: 1.75rem; line-height: 1.1; letter-spacing: -.015em; margin: 0 0 .5rem; }
   .status { margin: 0; color: var(--petrol); font-weight: 600; }
   .what p { margin: 0 0 1rem; max-width: 34rem; }
   .what ul { margin: 0; padding-left: 1.1rem; max-width: 34rem; }
   .what li { margin-bottom: .35rem; }
   .what li::marker { color: var(--petrol); }
+  .what .result { border-left: 4px solid var(--marigold); padding: .15rem 0 .15rem 1rem; margin: 0 0 1.25rem; }
+  .what .result b { display: block; font-family: var(--display); font-weight: 700; font-size: 1.3rem; line-height: 1.2; margin-bottom: .3rem; }
   .side { font-size: .9375rem; }
   .side .dots { gap: .3rem; margin-bottom: .75rem; }
   .side .dots li { width: .875rem; height: .875rem; }
@@ -139,7 +141,7 @@
     </div>
 
     <h1>I build the software my operations run on.</h1>
-    <p class="lede">Three applications, built with AI-assisted development and shaped by the people who use them. Two run every day inside legal and debt relief teams. The third is a product in development.</p>
+    <p class="lede">Three applications, built with AI-assisted development and shaped by the people who use them. One proved out a new line of legal revenue. Another exposed the bottlenecks behind $65K a month in savings. The third is a product in development.</p>
 
     <div class="people">
       <p>23 people work in these tools</p>
@@ -171,7 +173,8 @@
           <p class="status">In production, 11 users</p>
         </div>
         <div class="what">
-          <p>A legal operations platform that manages consumer-protection cases as they move between an intake team and partner law firms. It replaced a cycle of manual searches, spreadsheet exports and re-keying.</p>
+          <p>We believed our client base held consumer-protection claims, but we didn't know whether we could find them reliably or whether the work would pay. This platform manages each case from our intake team through a partner law firm to payment.</p>
+          <p class="result"><b>About $260K in legal fees in the first three months</b>The tracker let us prove the work was profitable and build a relationship with a top-tier law firm. Our CFO and the firm's accounting department both work from it.</p>
           <ul>
             <li>Stage-by-stage pipeline from referral to settlement to payment</li>
             <li>Revenue forecasting and pipeline analytics</li>
@@ -195,7 +198,8 @@
           <p class="status">Deployed, 12 users</p>
         </div>
         <div class="what">
-          <p>An operations dashboard for a debt settlement team. It tells managers which cases need attention today and shows how each negotiator is performing.</p>
+          <p>An outside law firm handled our legal cases, and once a file left us we were in the dark. This dashboard gave us full visibility into the process, case by case and negotiator by negotiator.</p>
+          <p class="result"><b>$65K a month in lower costs</b>Seeing where cases stalled led us to build an in-house negotiation team.</p>
           <ul>
             <li>Case prioritization and an at-risk view</li>
             <li>Negotiator performance analytics</li>
